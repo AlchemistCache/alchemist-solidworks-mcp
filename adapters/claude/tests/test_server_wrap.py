@@ -154,6 +154,14 @@ def test_execute_batch_from_file_answers_a_summary(fake, tmp_path):
         _call("execute_batch", {"steps": steps, "steps_file": str(f)})
 
 
+def test_dimension_probe_never_falls_back_to_real_edit(fake):
+    args = {"name": "D1@Sketch1", "value": 45}
+    _call("modify_dimension", {**args, "probe": True})
+    assert fake == [("probe_dimension", {**args, "units": "mm"})]
+    _call("modify_dimension", args)
+    assert fake[-1] == ("modify_dimension", {**args, "units": "mm"})
+
+
 def test_save_document_options_reach_the_server(fake):
     p = _params(fake, "save_document", {"save_all": True})
     assert p == {"save_all": True}

@@ -643,6 +643,13 @@ namespace SolidworksExecution.Services
         // a machine modified for hours. Save As of a document other open assemblies use would point them ALL to the new file
         // (a part made "to order" replaced the stock one in another assembly too): refused unless copy_only (a copy, nothing
         // re-pointed) or repoint_assemblies. Every answer lists the documents still not saved.
+        private static bool UnresolvedSketch(JObject item)
+        {
+            string kind = (string)item["type"];
+            return (kind == "ProfileFeature" || kind == "3DProfileFeature" || item["sketch"] != null)
+                && (bool?)item["empty_sketch"] != true && (string)item["sketch"]?["constraint_status"] != "fully_defined";
+        }
+
         public ExecutionResponse SaveDocument(ToolRequest request) => Run(request, false, p =>
         {
             var d = ActiveDocOrFail();
@@ -658,10 +665,7 @@ namespace SolidworksExecution.Services
                     if ((bool?)item["suppressed"] == true) continue;
                     if (item["feature_error"] != null)
                         throw new ToolFail("FEATURE_ERROR", $"{item["name"]}: {item["feature_error"]}");
-                    string kind = (string)item["type"];
-                    if ((kind == "ProfileFeature" || kind == "3DProfileFeature" || item["sketch"] != null)
-                        && (bool?)item["empty_sketch"] != true
-                        && (string)item["sketch"]?["constraint_status"] != "fully_defined")
+                    if (UnresolvedSketch(item))
                         throw new ToolFail("SKETCH_NOT_DEFINED", $"Check {item["name"]} before strict save.");
                 }
             }

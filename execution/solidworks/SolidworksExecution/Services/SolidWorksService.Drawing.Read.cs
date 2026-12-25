@@ -47,7 +47,7 @@ namespace SolidworksExecution.Services
 
             var root = new JObject();
             var viewsArr = new JArray();
-            int totalDims = 0;
+            int totalDims = 0, dangling = 0, overridden = 0, unknown = 0;
             var relSkippedVids = new JArray();                // views excluded from relations (reported)
 
             foreach (var view in DrawingViews(drawingDoc, withSheet: true))   // views[0] = the sheet container
@@ -97,8 +97,10 @@ namespace SolidworksExecution.Services
                         relationsHere = false;
                     }
                 }
-                var dimsArr = ReadViewDimensions(view, relationsHere ? geomData : null, frO, frX, frY);
+                var dimsArr = ReadViewDimensions(view, ref unknown, relationsHere ? geomData : null, frO, frX, frY);
                 totalDims += dimsArr.Count;
+                dangling += dimsArr.Count(d => (bool?)d["dangling"] == true);
+                overridden += dimsArr.Count(d => (bool?)d["overridden"] == true);
                 vj["dimensions"] = dimsArr;
                 // Section views also carry cutting-plane metadata (parent view +
                 // model-space normal/frame) so section-coordinate → 3D mapping is arithmetic.
@@ -109,6 +111,10 @@ namespace SolidworksExecution.Services
 
             root["view_count"] = viewsArr.Count;
             root["dimension_count"] = totalDims;
+            // IsDangling is SolidWorks' verdict. A failed geometry match ("unattached") is not one.
+            root["dimension_audit"] = new JObject {
+                ["dangling"] = dangling, ["overridden"] = overridden, ["unreadable"] = unknown
+            };
             root["views"] = viewsArr;
             if (includeRelations)
             {
@@ -145,23 +151,28 @@ namespace SolidworksExecution.Services
         // anchor_at_center (anchor sits on a circle/arc CENTER — the live-proven Ø-dim shape) or
         // anchor_on_primitive (anchor lies on the primitive's geometry). A dimension whose anchors resolve
         // to NO primitive is flagged `unattached:true` — loud, never dropped, never guessed.
-        private JArray ReadViewDimensions(IView view, ViewGeomData geom = null,
+        private JArray ReadViewDimensions(IView view, ref int unknown, ViewGeomData geom = null,
             double[] frO = null, double[] frX = null, double[] frY = null)
         {
             var arr = new JArray();
             bool attach = geom != null && frO != null && frX != null && frY != null;
             object dispObj = null;
-            try { dispObj = view.GetFirstDisplayDimension5(); } catch { return arr; }
+            try { dispObj = view.GetFirstDisplayDimension5(); } catch { unknown++; return arr; }
             int guard = 0;
             while (dispObj != null && guard++ < 1000)
             {
                 var disp = dispObj as IDisplayDimension;
-                if (disp != null)
+                if (disp == null) { unknown++; break; }
+                var dj = new JObject();
+                bool unreadable = false;
+                IAnnotation ann = null;
+                // Lost references may have no IDimension. Keep the annotation in the report.
+                try
                 {
                     var dim = disp.GetDimension2(0) as IDimension;
-                    if (dim != null)
+                    if (dim == null) unreadable = true;
+                    else
                     {
-                        var dj = new JObject();
                         dj["name"] = dim.FullName;
                         // value_si must be SI (meters/radians) for EVERY dim. GetSystemValue3(swThisConfiguration)
                         // is correct for MODEL dims shown in the drawing, but for reference dims CREATED in the
@@ -169,8 +180,8 @@ namespace SolidworksExecution.Services
                         // DOCUMENT units (live on level-2-2: RD4 read 125.864691 "meters" = the 125.86 mm block
                         // width). SystemValue is the configuration-independent SI accessor (the same one
                         // modify_dimension writes through) — prefer it here; drawings have no configurations, so
-                        // nothing is lost. GetSystemValue3 stays as the fallback, raw Value as the last resort.
-                        double val = dim.Value;
+                        // nothing is lost. Never label a raw document-unit Value as SI.
+                        double val = 0;
                         bool gotSi = false;
                         try { val = dim.SystemValue; gotSi = true; } catch { }
                         if (!gotSi)
@@ -178,11 +189,12 @@ namespace SolidworksExecution.Services
                             try
                             {
                                 var sv = dim.GetSystemValue3(1, null) as double[]; // 1 = swThisConfiguration (inlined)
-                                if (sv != null && sv.Length > 0) val = sv[0];
+                                if (sv != null && sv.Length > 0) { val = sv[0]; gotSi = true; }
                             }
                             catch { }
                         }
-                        dj["value_si"] = R6(val);
+                        if (gotSi) dj["value_si"] = R6(val);
+                        else unreadable = true;
                         if (IsAngular(dim)) dj["angular"] = true;
                         else if (IsCount(dim)) dj["count"] = true;
 
@@ -192,7 +204,7 @@ namespace SolidworksExecution.Services
                         // --- attached-entity KIND(s): what geometry this dim hangs off ---
                         try
                         {
-                            var ann = disp.GetAnnotation() as IAnnotation;
+                            ann = disp.GetAnnotation() as IAnnotation;
                             if (ann != null)
                             {
                                 object rawTypes = null;
@@ -204,6 +216,15 @@ namespace SolidworksExecution.Services
                                     string kn = AttachEntityKindName(et);
                                     if (seenKinds.Add(kn)) kinds.Add(kn);
                                 }
+                                // After a rebuild the type array can be empty despite live entity references.
+                                if (kinds.Count == 0 && ann.GetAttachedEntities3() is object[] entities)
+                                    foreach (var entity in entities)
+                                    {
+                                        string kind = entity is ISketchPoint ? "sketch_point" :
+                                            entity is ISketchSegment ? "sketch_seg" : entity is IEdge ? "edge" :
+                                            entity is IVertex ? "vertex" : entity is IFace2 ? "face" : null;
+                                        if (kind != null && seenKinds.Add(kind)) kinds.Add(kind);
+                                    }
                                 if (kinds.Count > 0) dj["attached"] = kinds;
                             }
                         }
@@ -225,13 +246,24 @@ namespace SolidworksExecution.Services
                             catch { }
                         }
 
-                        arr.Add(dj);
                     }
                 }
-                object next = null;
-                try { next = disp != null ? disp.GetNext5() : null; } catch { next = null; }
-                dispObj = next;
+                catch { unreadable = true; }
+                try
+                {
+                    if (ann == null) ann = disp.GetAnnotation() as IAnnotation;
+                    if (ann == null) unreadable = true;
+                    else if (ann.IsDangling()) dj["dangling"] = true;
+                }
+                catch { unreadable = true; }
+                try { if (disp.GetOverride()) dj["overridden"] = true; }
+                catch { unreadable = true; }
+                if (unreadable) { dj["audit_incomplete"] = true; unknown++; }
+                arr.Add(dj);
+                try { dispObj = disp.GetNext5(); }
+                catch { unknown++; break; }
             }
+            if (guard > 1000) unknown++;
             return arr;
         }
 

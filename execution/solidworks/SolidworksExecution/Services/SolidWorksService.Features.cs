@@ -874,7 +874,103 @@ namespace SolidworksExecution.Services
         // changes — unlike analyze). Flow: analyze_model(features) reports every feature's dimension
         // full-names + SI values → pick a name → modify_dimension(name, value).
         // -----------------------------------------------------------------------
+        // A separate execution route also makes a new adapter safe with an old server:
+        // an unknown probe command cannot silently fall through to a real edit.
+        public ExecutionResponse ProbeDimension(ToolRequest request) => Run(request, false, p =>
+        {
+            var source = ActiveDocOrFail();
+            string path = source.GetPathName(), title = source.GetTitle();
+            if (!(source is IPartDoc) || !path.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)
+                || source.GetSaveFlag() || source.SketchManager.ActiveSketch != null)
+                throw new ToolFail("SAVE_FIRST", "Finish editing and save the active native part before probing.");
+            if (source.Extension.ListExternalFileReferencesCount() != 0)
+                throw new ToolFail("EXTERNAL_REFERENCES", "Probes require a standalone part without external references.");
+            string config = (source.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name;
+            if (string.IsNullOrEmpty(config)) throw new ToolFail("CONFIGURATION", "Cannot read the active configuration.");
+            bool visible = _solidWorks.Visible;
+            string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sw_probe_" + Guid.NewGuid().ToString("N") + ".SLDPRT");
+            System.IO.File.Copy(path, temp);
+            try
+            {
+                int e = 0, w = 0;
+                System.IO.File.SetAttributes(temp, System.IO.FileAttributes.Normal);
+                // Open the trial without a window. Activating it shows the whole SW frame and
+                // disrupts the source selection. Restore the app preference even on open failure.
+                const int partType = (int)swDocumentTypes_e.swDocPART;
+                bool showParts = _solidWorks.GetDocumentVisible(partType);
+                IModelDoc2 copy;
+                try
+                {
+                    if (showParts) _solidWorks.DocumentVisible(false, partType);
+                    copy = _solidWorks.OpenDoc6(temp, partType,
+                        (int)swOpenDocOptions_e.swOpenDocOptions_Silent, config, ref e, ref w) as IModelDoc2;
+                }
+                finally { if (showParts) _solidWorks.DocumentVisible(true, partType); }
+                if (copy == null || !string.Equals(copy.GetPathName(), temp, StringComparison.OrdinalIgnoreCase)
+                    || (copy.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name != config)
+                    throw new ToolFail("PROBE_FAILED", $"Could not open the isolated part in '{config}' (error {e}).");
+                int bodies = SolidBodies((IPartDoc)copy).Count;
+                var args = (JObject)p.DeepClone();
+                string name = PStr(args, "name");
+                if (name != null && name.Count(c => c == '@') == 2)
+                    args["name"] = name.Substring(0, name.LastIndexOf('@'));
+                var output = ChangeDimension(copy, args);
+                var g = (JObject)output.Geometry;
+                var errors = new JArray();
+                var warnings = new JArray();
+                var sketches = new JArray();
+                foreach (var f in BuildFeatureTreeAnalysis(copy)["features"].OfType<JObject>())
+                {
+                    if ((bool?)f["suppressed"] == true) continue;
+                    if (f["feature_error"] != null) errors.Add(f["name"] + ": " + f["feature_error"]);
+                    if (f["feature_warning"] != null) warnings.Add(f["name"] + ": " + f["feature_warning"]);
+                    if (UnresolvedSketch(f)) sketches.Add(f["name"]);
+                }
+                int after = SolidBodies((IPartDoc)copy).Count;
+                bool matches = g["effective"]?.Type != JTokenType.Null &&
+                    Math.Abs((double)g["effective"] - (double)g["requested"]) <= 1e-6;
+                g["probe"] = true;
+                g["bodies_before"] = bodies;
+                g["bodies_after"] = after;
+                g["feature_errors"] = errors;
+                g["warnings"] = warnings;
+                g["unresolved_sketches"] = sketches;
+                if (w != 0) g["open_warnings"] = w;
+                g["verdict"] = !matches || errors.Count > 0 || after == 0 ? "fail"
+                    : bodies != after || warnings.Count > 0 || sketches.Count > 0 || w != 0 ? "review" : "pass";
+                return output;
+            }
+            finally
+            {
+                try
+                {
+                    var opened = OpenDocs().FirstOrDefault(x => string.Equals(x.GetPathName(), temp, StringComparison.OrdinalIgnoreCase));
+                    if (opened != null) _solidWorks.CloseDoc(opened.GetTitle());
+                }
+                finally
+                {
+                    try
+                    {
+                        RestoreActive(title);
+                        // Never set source.Visible=false: it can unload the document on the next activation.
+                        if (!visible && _solidWorks.Visible) _solidWorks.Visible = false;
+                        var restored = _solidWorks.IActiveDoc2 as IModelDoc2;
+                        if (!string.Equals(restored?.GetPathName(), path, StringComparison.OrdinalIgnoreCase))
+                            throw new ToolFail("RESTORE_FAILED", "Re-activate the original part before continuing.");
+                    }
+                    finally { System.IO.File.Delete(temp); }
+                }
+            }
+        });
+
         public ExecutionResponse ModifyDimension(ToolRequest request) => Run(request, true, p =>
+        {
+            if (PBool(p, "probe", false)) throw new ToolFail("BAD_PARAMETER", "Use the probe_dimension execution route for a trial.");
+            var d = ActiveDocOrFail();
+            return ChangeDimension(d, p);
+        });
+
+        private ToolOutput ChangeDimension(IModelDoc2 d, JObject p)
         {
             string name = PStr(p, "name") ?? throw new ToolFail("MISSING_PARAMETER", "name is required (the dimension full-name, e.g. 'D1@Boss-Extrude1@Part.Part' — get it from analyze_model(features)).");
             if (p["value"] == null || p["value"].Type == JTokenType.Null) throw new ToolFail("MISSING_PARAMETER", "value is required (mm for a length, degrees for an angle).");
@@ -882,7 +978,6 @@ namespace SolidworksExecution.Services
             // units=mm (the MCP tool): mm for a length, degrees for an angle — converted here, where the dimension's
             // kind is known; without it SI (meters / radians)
             bool user = PStr(p, "units") == "mm";
-            var d = ActiveDocOrFail();
             ExitSketch(d);
             // the short name analyze_model gives ('D1@Boss-Extrude1') or the full one ('D1@Boss-Extrude1@Part1.Part')
             var dim = d.Parameter(name) as IDimension
@@ -898,11 +993,11 @@ namespace SolidworksExecution.Services
             // ForceRebuild: EditRebuild3 left the geometry as it was until the next save (seen twice on real parts)
             if (!d.ForceRebuild3(false)) d.EditRebuild3();
             // the effective value (a rebuild may clamp it, an equation may drive it) — the reader analyze uses
-            double effective = value;
+            double effective = double.NaN;
             try { var sv = dim.GetSystemValue3(1, null) as double[]; effective = sv != null && sv.Length > 0 ? sv[0] : dim.SystemValue; }
             catch { try { effective = dim.SystemValue; } catch { } }
             ExecLog.Write($"modify_dimension: '{name}' requested={value} effective={effective} (SI)");
-            var g = new JObject { ["dimension"] = name, ["requested"] = value, ["effective"] = R6(effective / toSi) };
+            var g = new JObject { ["dimension"] = name, ["requested"] = value, ["effective"] = double.IsNaN(effective) ? JValue.CreateNull() : new JValue(R6(effective / toSi)) };
             if (user) g["unit"] = count ? "count" : angular ? "deg" : "mm";
             // what the change moved: the sketch points (which end of a driving dimension went) and the model's box
             if (ptsBefore != null)
@@ -924,7 +1019,7 @@ namespace SolidworksExecution.Services
                 g["bbox_mm"] = new JArray(boxAfter.Select(v => Math.Round(v, 2)));
             }
             return new ToolOutput { Dimensions = new List<string> { name }, Geometry = g };
-        });
+        }
 
         // Delete ONE feature (its absorbed sketch goes with it). Its dependents stay unless with_children — EditDelete took a
         // following sweep along with an unrelated boss, silently. A feature that is still there afterwards is an error,

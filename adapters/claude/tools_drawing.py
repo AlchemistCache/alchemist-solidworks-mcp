@@ -189,11 +189,8 @@ def register(mcp, tool):
         arrange: bool = True,
         features: list[str] = [],
     ) -> str:
-        """Transfer the MODEL's driving dimensions into the active drawing's views (SolidWorks 'Insert
-        Model Items > Dimensions'). PREFER this over add_drawing_dimension's coordinate pick — the
-        values come from the model's own parametric dimensions and are placed for you. Call it AFTER
-        create_drawing + add_drawing_view(s), then verify with check_drawing (dimension_count > 0,
-        values matching the model).
+        """Save the drawing first. Insert linked model dimensions after adding views.
+        Check inserted_count and check_drawing. Prefer this over coordinate picks.
 
         all_views: insert into all drawing views (True) or only the currently selected view (False). Default True.
         view: insert into this view only (its name, e.g. 'Чертежный вид2'). A model dimension already shown elsewhere is
@@ -422,15 +419,10 @@ def register(mcp, tool):
     # ---------------------------------------------------------------------------
     @tool
     def check_drawing(include_geometry: bool = False, include_relations: bool = False) -> str:
-        """Check a NATIVE SolidWorks drawing (.SLDDRW) read through COM — views, dimensions, sections.
+        """Inspect the active SLDDRW sheet. dimension_audit counts dangling, overridden and unreadable
+        dimensions. Values are from the model, not overrides. Use analyze_drawing for DXF/DWG.
 
-        ⚠ NOT the shipping drawing→part path. A .SLDDRW is SLDPRT-linked (its views go blank if the part
-          is gone) and nobody ships one — real inputs are DXF/DWG (and PDF). This tool survives for two
-          jobs ONLY: (a) checking a drawing YOU produced (do its dimensions match the model?), and
-          (b) generating COM ground truth to compare a DXF reader against. For a DXF/DWG job do NOT use
-          this tool and do NOT apply its discipline — the fields below (measures, section, normal_axis,
-          relations, extent, center_marks) are COM constructs that DO NOT EXIST in a DXF.
-
+        Compare names before and after resizing a copy because removed dimensions may disappear entirely.
         Read-only, does NOT change state. Requires an active NATIVE drawing document. All lengths in mm,
         dimension values value_mm / value_deg. Returns {view_count, dimension_count, views:[…]}, and the
         FIRST view is the drawing SHEET.

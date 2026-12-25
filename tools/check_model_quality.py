@@ -42,7 +42,7 @@ def rpc(i, method, **kw):
 seq = 2
 
 
-def call(name, error=False, **args):
+def call(name, /, error=False, **args):
     global seq
     seq += 1
     r = rpc(seq, "tools/call", name=name, arguments=args)
@@ -73,6 +73,10 @@ try:
     rpc(None, "notifications/initialized")
     assert call("ensure_ready")["ready"]
     assert call("list_open_documents")["count"] == 0
+    if "--dimensions" in sys.argv:
+        from live_dimensions import check_dimensions
+        check_dimensions(call)
+        sys.exit(0)
     part = call("open_new_part")["document"]
     try:
         call("create_sketch", plane="Front Plane")

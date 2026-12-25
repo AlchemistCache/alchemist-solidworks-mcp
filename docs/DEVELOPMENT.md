@@ -169,3 +169,20 @@ What we found the hard way on a live SolidWorks 2024 is collected in [SOLIDWORKS
 The exe and `bin/` are not kept in git — `install.ps1` / `build.ps1` build them against the installed SolidWorks.
 The upstream project is [eyfel/mcp-server-solidworks](https://github.com/eyfel/mcp-server-solidworks); its C# files
 have diverged from ours a long time ago.
+
+## Drawing links and trial dimensions
+
+Run `.venv\Scripts\python.exe tools\check_model_quality.py --dimensions` in an empty test instance.
+The live tests create temporary parts and drawings and close only those documents.
+
+- Save the drawing before inserting model items. Compare dimensions by view and full name across rebuilds.
+  `dimension_audit` counts SolidWorks dangling and override flags independently. An unreadable dimension or
+  interrupted enumeration makes the audit incomplete. A disappeared dimension cannot report a flag.
+- Use `modify_dimension(name, value, probe=True)` for one candidate at a time, outside sketch mode on a saved
+  standalone SLDPRT. The server opens a disposable copy in the active configuration. A failure includes a
+  rejected value, missing solid or feature error. Review warnings, unresolved sketches and changed body counts.
+  A pass concerns that candidate only. The normal edit still changes the active document.
+  Open the trial without a document window and restore the part visibility preference immediately.
+  Do not force the original document's Visible flag off. That can disconnect its COM object on the next trial.
+- Rebuild the execution server when updating the adapter. Probes use a separate internal route so older servers
+  reject the command instead of editing the source. No extra MCP tool is registered.

@@ -257,20 +257,12 @@ def register(mcp, tool):
     def modify_dimension(
         name: str,
         value: float,
+        probe: bool = False,
     ) -> str:
-        """Change a named display dimension's value — the UNIVERSAL parametric edit (variant keystone).
-        name: the dimension full-name exactly as analyze_model(features) reports it, e.g.
-              'D1@Boss-Extrude1@Part.Part' or 'D1@Sketch1'.
-        value: the new value — mm for a length/distance, DEGREES for an angle, a plain number for a pattern
-              count (the dimension's own kind decides; analyze_model reports it as value_mm, value_deg or
-              value with count=true).
-        Workflow: analyze_model(analysis_type='features') → read a feature's dimension name + value →
-              modify_dimension(name, new_value) → analyze again to confirm. Bumps state_version (geometry
-              changes, unlike analyze). The answer carries
-              {dimension, requested, effective}: the value read back from SolidWorks AFTER rebuild — verify
-              it matches your intent (an equation/relation may have driven it elsewhere). This is how you
-              build variants (e.g. resize a boss, widen a slot, change a gear's tooth-spacing)."""
-        return call("modify_dimension", {"name": name, "value": value, "units": "mm"})
+        """Edit D1@Feature in mm, degrees or counts. probe=True tests a clean standalone part on a copy.
+        Use analyze_model(features) names. Check effective vs requested. Probe verdicts: pass, fail, review."""
+        return call("probe_dimension" if probe else "modify_dimension",
+                    {"name": name, "value": value, "units": "mm"})
 
     # ------------------------------------------------------------------ sketch text (mm)
     @tool

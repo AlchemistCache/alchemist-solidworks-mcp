@@ -218,6 +218,7 @@ namespace SolidworksExecution.Controllers
                 case "create_pattern":         return _service.CreatePattern(request);
                 case "set_part_material":      return _service.SetPartMaterial(request);
                 case "sheet_metal_feature":    return _service.SheetMetalFeature(request);
+                case "probe_dimension":        return _service.ProbeDimension(request);
                 case "modify_dimension":       return _service.ModifyDimension(request);
                 case "edit_feature":           return _service.EditFeature(request);
                 case "activate_document":      return _service.ActivateDocument(request);
