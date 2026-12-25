@@ -260,7 +260,7 @@ def register(mcp, tool):
         probe: bool = False,
     ) -> str:
         """Edit D1@Feature in mm, degrees or counts. probe=True tests a clean standalone part on a copy.
-        Assembly trial: unique component::D1@Feature with probe=True checks overlaps too."""
+        Assembly: probe=True with path::D1@Feature. See tool_help('motion')."""
         if "::" in name and not probe:
             raise ValueError("Component dimensions require probe=True")
         if probe and "::" in name:

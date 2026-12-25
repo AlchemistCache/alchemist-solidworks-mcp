@@ -59,7 +59,7 @@ def call(name, /, error=False, **args):
     if error:
         assert (error if isinstance(error, str) else "SKETCH_NOT_DEFINED") in s, s
         return
-    return json.loads(s)
+    return s if name == "tool_help" else json.loads(s)
 
 
 try:
@@ -73,6 +73,11 @@ try:
     rpc(None, "notifications/initialized")
     assert call("ensure_ready")["ready"]
     assert call("list_open_documents")["count"] == 0
+    if "--workflow" in sys.argv:
+        from live_workflow import check_workflow
+
+        check_workflow(call)
+        sys.exit(0)
     if "--sheets" in sys.argv:
         from live_sheets import check_sheets
 
@@ -81,7 +86,12 @@ try:
     if "--print" in sys.argv:
         from live_print import check_print
 
-        check_print(call)
+        check_print(
+            call,
+            Path(os.environ["ProgramFiles"]) / "OrcaSlicer/orca-slicer.exe"
+            if "--orca" in sys.argv
+            else None,
+        )
         sys.exit(0)
     if "--members" in sys.argv:
         from live_members import check_members
@@ -91,7 +101,7 @@ try:
     if "--motion" in sys.argv:
         from live_motion import check_motion
 
-        check_motion(call)
+        check_motion(call, flexible="--flexible" in sys.argv)
         sys.exit(0)
     if "--mates" in sys.argv:
         from live_mates import check_mates

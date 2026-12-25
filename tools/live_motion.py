@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def check_motion(call):
+def check_motion(call, flexible=False):
     assert call("list_open_documents", full=True)["count"] == 0
     with TemporaryDirectory(prefix="alchemist-mates-") as folder:
         plate = Path(folder) / "slider.SLDPRT"
@@ -38,6 +38,22 @@ def check_motion(call):
             stop = call(
                 "insert_component", file_path=str(obstacle), y=y * 1.8, fixed=True
             )
+            if flexible:
+                import pythoncom
+                import win32com.client
+                from live_sheets import dedicated_app
+
+                doc = dedicated_app().ActiveDoc
+                occurrence = doc.GetComponentByName(stop["features"][0])
+                assert occurrence.Select4(
+                    False, win32com.client.VARIANT(pythoncom.VT_DISPATCH, None), False
+                )
+                assert doc.CompConfigProperties6(
+                    2, 1, 1, True, occurrence.ReferencedConfiguration, False, False, 0
+                )
+                doc.ClearSelection2(True)
+                assert occurrence.Solving == 1
+                occurrence = doc = None
             asm = call("save_document", file_path=str(target))["document"]
             name = mate["mate"]
             paths = (plate, obstacle, target)
@@ -68,6 +84,8 @@ def check_motion(call):
                     probe=True,
                     collision_steps=steps,
                 )
+                if flexible:
+                    assert trial["flexible"] == stop["features"]
                 checks = trial["collision_checks"]
                 assert trial["baseline_pairs"] == 0 and len(checks) == steps
                 if value <= 70:
@@ -90,6 +108,14 @@ def check_motion(call):
                 assert call("list_open_documents", full=True) == docs
                 assert files == [p.read_bytes() for p in paths]
 
+            crossing = call(
+                "edit_mate", mate=name, value_mm=160, probe=True, collision_steps=1
+            )
+            check = crossing["collision_checks"][0]
+            assert check["pairs"] == 0 and crossing["verdict"] == "fail"
+            assert abs(check["between"][0]["value_mm"] - 90) < 1e-4
+            assert abs(check["between"][0]["collisions"][0]["volume_mm3"] - 3000) < 0.01
+            assert files == [p.read_bytes() for p in paths]
             # Independently check the predicted volume on the active test assembly.
             call("edit_mate", mate=name, value_mm=80)
             assert call("interference_check")["interferences"][0]["volume_mm3"] == 1500

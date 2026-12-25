@@ -271,7 +271,7 @@ def register(mcp, tool):
                   entities: list[dict] = [], delete: bool = False, probe: bool = False,
                   collision_steps: int = 0) -> str:
         """Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy.
-        collision_steps=1..10 checks overlaps at sampled positions including target (probe only, rigid subassemblies). For a unique rigid child use component::mate with probe=True for one endpoint."""
+        collision_steps=1..10 checks motion in probes. path::mate probes one rigid child endpoint. See tool_help('motion')."""
         if "::" in mate and not probe:
             raise ValueError("Nested mate names require probe=True")
         if probe and "::" in mate:

@@ -55,6 +55,23 @@ def check_members(call):
             files = [p.read_bytes() for p in paths]
             docs = call("list_open_documents", full=True)
             positions = call("list_components")
+            nested = guide + "/" + a
+            call(
+                "modify_dimension",
+                name=nested + "::" + width,
+                value=35,
+                probe=True,
+                error="SHARED_COMPONENT",
+            )
+            trial = call(
+                "modify_dimension", name=nested + "[*]::" + width, value=35, probe=True
+            )
+            assert trial["effective"] == 35 and trial["verdict"] == "pass"
+            assert set(trial["affected"]) == {nested, guide + "/" + b}
+            assert (
+                call("list_open_documents", full=True) == docs
+                and call("list_components") == positions
+            )
             for value, expected in [(75, "pass"), (10, "fail")]:
                 result = call(
                     "edit_mate", mate=guide + "::" + name, value_mm=value, probe=True

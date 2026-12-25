@@ -44,6 +44,9 @@ namespace SolidworksExecution.Services
         private JObject CaptureView(IModelDoc2 d, JObject p)
         {
             string view = PStr(p, "view", "iso").ToLowerInvariant();
+            bool sheetView = view == "sheet";
+            if (sheetView && !(d is IDrawingDoc))
+                throw new ToolFail("BAD_PARAMETER", "The sheet view requires a drawing.");
             var viewDir = PVec(p, "view_dir");
             var upHint = PVec(p, "up");
             string viewTag = viewDir != null ? "dir" + string.Concat(viewDir.Select(v => v > 1e-9 ? "+" : v < -1e-9 ? "-" : "0")) : view;
@@ -80,6 +83,13 @@ namespace SolidworksExecution.Services
             }
             double[] box = boxArg.Length == 6 ? boxArg : null;
 
+            if (sheetView)
+            {
+                double width = 0, height = 0;
+                ((ISheet)((IDrawingDoc)d).GetCurrentSheet()).GetSize(ref width, ref height);
+                if (width <= 0 || height <= 0) throw new ToolFail("BAD_SHEET", "Cannot read sheet size.");
+                box = new[] { 0d, 0d, 0d, width, height, 0d };
+            }
             var hidden = new List<IComponent2>();
             foreach (var c in toHide) Hide(c, hidden);
             bool isolated = false;
@@ -166,7 +176,7 @@ namespace SolidworksExecution.Services
                 int w = (int)(size * paper), h = (int)Math.Round(w / aspect);
                 double fit = Math.Sqrt(MaxShotPixels / ((double)w * h));
                 if (fit < 1) { w = (int)(w * fit); h = (int)(h * fit); }
-                bool crop = PBool(p, "crop", true);
+                bool crop = !sheetView && PBool(p, "crop", true);
                 bool ok = Shoot(d, ref raw, w, h, ref bmp, ref err, ref warn);
                 if (!ok || !File.Exists(raw)) throw new ToolFail("IMAGE_FAILED", $"Neither SaveBMP nor SaveAs made the picture (err {err}, warn {warn}).");
                 var content = ContentRect(raw, crop);
@@ -183,11 +193,37 @@ namespace SolidworksExecution.Services
                     if (!ok || !File.Exists(raw)) throw new ToolFail("IMAGE_FAILED", $"Neither SaveBMP nor SaveAs made the picture (err {err}, warn {warn}).");
                     content = ContentRect(raw, crop);
                 }
-                int[] px = CropAndScale(raw, outPath, content, size, PBool(p, "triad", true) ? axes : null);
+                int[] px = CropAndScale(raw, outPath, content, size, !sheetView && PBool(p, "triad", true) ? axes : null);
                 SolidworksExecution.Infrastructure.ExecLog.Write($"view_image: {(bmp ? "SaveBMP" : "SaveAs")}, aspect {aspect:0.00}, shot {w}x{h}, content {content.Width}x{content.Height}, " +
                     $"first shot {tFirst} ms, total {tm.ElapsedMilliseconds} ms");
                 try { File.Delete(raw); } catch { }
                 var res = new JObject { ["image"] = outPath, ["size"] = new JArray(px), ["view"] = viewDir != null ? "view_dir" : view, ["section"] = section };
+                if (sheetView && fitted)
+                {
+                    // 90% fill used by FitBox. This estimates label height, not OCR accuracy.
+                    double pxPerMeter = .9 * Math.Min(px[0] / box[3], px[1] / box[4]);
+                    double minText = double.PositiveInfinity;
+                    int unreadable = 0;
+                    foreach (var v in DrawingViews((IDrawingDoc)d, withSheet: true))
+                    {
+                        try
+                        {
+                            int guard = 0;
+                            for (var dd = v.GetFirstDisplayDimension5() as IDisplayDimension;
+                                dd != null && guard++ < 1000; dd = dd.GetNext5() as IDisplayDimension)
+                            {
+                                var format = (dd.GetAnnotation() as IAnnotation)?.GetTextFormat(0) as ITextFormat;
+                                if (format == null || format.CharHeight <= 0) unreadable++;
+                                else minText = Math.Min(minText, format.CharHeight * pxPerMeter);
+                            }
+                        }
+                        catch { unreadable++; }
+                    }
+                    if (unreadable > 0) res["unmeasured_text"] = unreadable;
+                    if (!double.IsInfinity(minText)) res["min_dimension_px_estimate"] = Math.Round(minText, 1);
+                    if (minText < 10 || unreadable > 0)
+                        res["warning"] = "Check dimension text at higher resolution or zoom in with focus_box_mm.";
+                }
                 if (render) res["render"] = true;
                 if (axes != null)
                     res["view_axes"] = new JObject { ["right"] = AxisName(axes[0]), ["up"] = AxisName(axes[1]), ["toward_viewer"] = AxisName(axes[2]) };

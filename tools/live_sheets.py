@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def check_sheets(call):
+def dedicated_app():
     ctx = pythoncom.CreateBindCtx(0)
     rot = pythoncom.GetRunningObjectTable()
     pid = (
@@ -21,6 +21,11 @@ def check_sheets(call):
     sw = win32com.client.Dispatch(
         rot.GetObject(m).QueryInterface(pythoncom.IID_IDispatch)
     )
+    return sw
+
+
+def check_sheets(call):
+    sw = dedicated_app()
     with TemporaryDirectory() as folder:
         target = Path(folder) / "plate.SLDPRT"
         part = call("open_new_part")["document"]
@@ -69,16 +74,12 @@ def check_sheets(call):
                 == call("check_drawing")["views"][0]["name"]
                 == "Test2"
             )
-            print(
-                "IMAGE",
-                call(
-                    "view_image",
-                    size=700,
-                    triad=False,
-                    crop=False,
-                    focus_box_mm=[0, 0, 0, 297, 210, 0],
-                ),
-            )
+            for size in (400, 1800):
+                image = call("view_image", view="sheet", size=size)
+                print("SHEETIMAGE", image, flush=True)
+                assert bool(image.get("warning")) == (size == 400)
+                assert (image["min_dimension_px_estimate"] < 10) == (size == 400)
+                assert image.get("zoomed_to_mm") == [0, 0, 0, 297, 210, 0]
             doc = None
         finally:
             if drawing:

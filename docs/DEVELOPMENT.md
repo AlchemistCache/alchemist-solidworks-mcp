@@ -196,8 +196,9 @@ The hidden SLDASM copy reuses the saved standalone parts. It checks instance nam
 configurations before changing the mate and rebuilding the top level. No component parameters are edited.
 Save the assembly first and resolve its parts. Fully loaded rigid subassemblies are supported.
 A plain mate name targets the top level. For a nested trial see below. The referenced documents are reused, so resolve lightweight
-components and save all changes first. Flexible, virtual and suppressed components and parts with external
-references are unsupported.
+components and save all changes first. Top-level trials support flexible subassemblies. The solver mode must
+match the source. Member trials require rigid assemblies. Virtual and suppressed components
+and parts with external references are unsupported.
 
 Inspect `moved`, `errors` and `warnings`. A free component can be intentional in a mechanism and
 results in `review`. A conflicting mate or over-defined component fails. A pass covers the tested
@@ -208,7 +209,11 @@ mate change in the active configuration only. Collision checks are opt-in.
 Use `edit_mate(mate="Gap", value_mm=130, probe=True, collision_steps=2)` to test a midpoint and the target.
 Zero (default) skips collision testing. Choose 1 to 10 equally spaced samples for distance or angle,
 or just 1 for suppression. The starting pose is measured separately. A pass applies only to sampled poses.
-Narrow obstacles between samples can be missed. This does not check minimum clearance or continuous motion.
+For distance moves, linearly interpolated body bounds identify potential collisions strictly between
+the requested poses. The solver rebuilds at the middle of each candidate interval and checks the actual
+solids. Read `between` on each step. At most eight extra positions per step and 600 solids are considered
+for this additional check. This does not certify continuous clearance, especially on rotations or nonlinear paths.
+The live `--motion --flexible` option uses pywin32 to configure flexible solving on a temporary occurrence.
 
 The hidden copy can return empty results from the interference manager even when the active assembly
 reports a collision. Instead, intersect temporary copies of solid bodies in root coordinates. Include hidden
@@ -222,12 +227,11 @@ cross-checks the result against an actual edit and interference_check on its dis
 
 ### Member trials and engineering checks
 
-For a single saved top-level occurrence use `modify_dimension(name="Stop-1::D1@Sketch1", value=55, probe=True)`
-or `edit_mate(mate="Guide-1::Gap", value_mm=10, probe=True)`. The occurrence and local feature names must
-match the actual tree. The adapter routes these to a separate execution command. It copies the parent and
-one member, redirects the closed temporary parent and validates loaded paths and the configuration before
-applying any edit. Other references stay shared. Member probes check the endpoint only, including contacts.
-Suppression, entity replacement and changes to shared occurrences are unsupported in this mode.
+Use `modify_dimension(name="Stop-1::D1@Sketch1", value=55, probe=True)` or
+`edit_mate(mate="Guide-1::Gap", value_mm=10, probe=True)`. Use exact paths from list_components.
+Temporary copies of the parent chain and target are relinked and verified before editing. Each ancestor
+must be unique. Repeated members require an explicit [*] suffix on the occurrence, the same configuration
+and one parent. Check `affected` for the list. These probes check the endpoint only.
 
 Run each case separately with the project Python in an empty dedicated SolidWorks instance.
 The new switches for `tools/check_model_quality.py` are `--members`, `--print` and `--sheets`.
@@ -243,6 +247,9 @@ and audits, the total dimension count and original sheet name.
 Print checks are off unless `print_profile` is supplied to export_document. They run on newly exported
 STL/3MF paths only. STL lacks units and is interpreted as mm. 3MF coordinates use build transforms and
 model units. Files over 64 MiB, models over 500,000 triangles or unsupported model structures can return
-incomplete. Inspect each path separately. Topology checks cover all triangles. At most 512 sampled faces
-are used for proper edge crossings and normal rays, reduced on large meshes. A pass cannot rule out
-unsampled defects, coplanar overlaps, nested shell orientation errors or print process problems.
+incomplete. Inspect each path separately. Topology checks cover all triangles. A bounding volume hierarchy checks all faces for
+proper crossings and coplanar overlap. Dense queries above five million candidate pairs return incomplete.
+Wall and gap checks use rays at triangle centroids. Local defects between rays and nested shell orientation
+errors can be missed. Run `--print --orca` with OrcaSlicer 2.5.0 installed for an offline slicing test only.
+Run `--workflow` for the two-hole plate acceptance case. For `view_image(view="sheet")` an estimated
+dimension height under 10 pixels triggers a warning. Check the actual lettering before delivery.

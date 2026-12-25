@@ -104,20 +104,141 @@ def read_mesh(path):
     return np.concatenate(meshes), unit
 
 
-def distances(origin, direction, triangles, strict=False):
-    # Möller–Trumbore intersections against a vector of candidate triangles.
-    a = triangles[:, 0]
-    u, v = triangles[:, 1] - a, triangles[:, 2] - a
-    h = np.cross(direction, v)
-    det = np.einsum("ij,ij->i", u, h)
+def _candidate_pairs(lo, hi, qlo, qhi):
+    """Vectorized traversal of a bounding volume hierarchy. No dense N² table."""
+    nodes = []
+    centers = (lo + hi) / 2
+
+    def build(ids):
+        index = len(nodes)
+        nodes.append(None)
+        low, high = lo[ids].min(0), hi[ids].max(0)
+        if len(ids) <= 8:
+            children = None
+        else:
+            axis = np.ptp(centers[ids], axis=0).argmax()
+            mid = len(ids) // 2
+            order = ids[np.argpartition(centers[ids, axis], mid)]
+            children = (build(order[:mid]), build(order[mid:]))
+        nodes[index] = (low, high, children, ids if children is None else None)
+        return index
+
+    build(np.arange(len(lo)))
+    stack = [(0, np.arange(len(lo)))]
+    aa, bb = [], []
+    total = 0
+    while stack:
+        index, src = stack.pop()
+        low, high, children, ids = nodes[index]
+        src = src[((qlo[src] <= high) & (qhi[src] >= low)).all(axis=1)]
+        if not len(src):
+            continue
+        if children is not None:
+            stack.extend((child, src) for child in children)
+            continue
+        for offset in range(0, len(src), 2048):
+            chunk = src[offset : offset + 2048]
+            mask = ((qlo[chunk, None] <= hi[ids]) & (qhi[chunk, None] >= lo[ids])).all(
+                axis=2
+            )
+            i, j = np.nonzero(mask)
+            keep = chunk[i] != ids[j]
+            aa.append(chunk[i[keep]])
+            bb.append(ids[j[keep]])
+            total += int(keep.sum())
+            if total > 5000000:
+                raise ValueError("Dense mesh exceeds full inspection budget")
+            if len(aa) >= 128:
+                yield np.concatenate(aa), np.concatenate(bb)
+                aa, bb = [], []
+    if aa:
+        yield np.concatenate(aa), np.concatenate(bb)
+
+
+def _dot(a, b):
+    return np.einsum("ij,ij->i", a, b)
+
+
+def _rays(origins, directions, targets, strict=False):
+    a = targets[:, 0]
+    u, v = targets[:, 1] - a, targets[:, 2] - a
+    h = np.cross(directions, v)
+    det = _dot(u, h)
     inv = np.divide(1.0, det, out=np.zeros_like(det), where=np.abs(det) > 1e-12)
-    s = origin - a
+    s = origins - a
     q = np.cross(s, u)
-    x = np.einsum("ij,ij->i", s, h) * inv
-    y = (q @ direction) * inv
-    t = np.einsum("ij,ij->i", v, q) * inv
+    x = _dot(s, h) * inv
+    y = _dot(q, directions) * inv
+    t = _dot(v, q) * inv
     eps = 1e-8 if strict else -1e-8
-    return t[(x >= eps) & (y >= eps) & (x + y <= 1 - eps) & (t > 1e-7)]
+    return np.where(
+        (x >= eps) & (y >= eps) & (x + y <= 1 - eps) & (t > 1e-7), t, np.inf
+    )
+
+
+def _coplanar_overlap(left, right, normals):
+    # Positive area only. Adjacent triangles sharing an edge are allowed.
+    good = np.ones(len(left), bool)
+    for tri in (left, right):
+        for k in range(3):
+            axis = np.cross(normals, tri[:, (k + 1) % 3] - tri[:, k])
+            a = np.einsum("ijk,ik->ij", left, axis)
+            b = np.einsum("ijk,ik->ij", right, axis)
+            good &= np.minimum(a.max(1), b.max(1)) - np.maximum(
+                a.min(1), b.min(1)
+            ) > 1e-8 * np.linalg.norm(axis, axis=1)
+    return good.any()
+
+
+def _all_faces(tri, normals, areas, options):
+    unit = normals / np.maximum(areas[:, None], 1e-15)
+    center = tri.mean(1)
+    lo, hi = tri.min(1), tri.max(1)
+    qlo, qhi = lo.copy(), hi.copy()
+    directions = {"min_wall_mm": -1, "min_gap_mm": 1}
+    for k, sign in directions.items():
+        end = center + sign * unit * options.get(k, 0)
+        qlo, qhi = np.minimum(qlo, end), np.maximum(qhi, end)
+    errors = set()
+    minima = {}
+    for i, j in _candidate_pairs(lo, hi, qlo, qhi):
+        overlap = ((hi[i] >= lo[j]) & (lo[i] <= hi[j])).all(1)
+        if "triangle_crossing" not in errors and overlap.any():
+            a, b = i[overlap], j[overlap]
+            for k in range(3):
+                start = tri[a, k]
+                if (
+                    _rays(start, tri[a, (k + 1) % 3] - start, tri[b], True) < 1 - 1e-7
+                ).any():
+                    errors.add("triangle_crossing")
+                    break
+        if "coplanar_overlap" not in errors:
+            mask = overlap & (i < j) & (np.abs(_dot(unit[i], unit[j])) > 1 - 1e-12)
+            a, b = i[mask], j[mask]
+            if len(a):
+                same = (
+                    np.max(
+                        np.abs(
+                            np.einsum("ijk,ik->ij", tri[b] - tri[a, 0, None], unit[a])
+                        ),
+                        axis=1,
+                    )
+                    < 1e-8
+                )
+                if same.any() and _coplanar_overlap(
+                    tri[a[same]], tri[b[same]], unit[a[same]]
+                ):
+                    errors.add("coplanar_overlap")
+        for k, sign in directions.items():
+            if k not in options or not len(i):
+                continue
+            t = _rays(center[i], sign * unit[i], tri[j])
+            m = t.argmin()
+            if t[m] < options[k] - 1e-6 and t[m] < minima.get(k, {}).get(
+                "mm", math.inf
+            ):
+                minima[k] = dict(mm=float(t[m]), from_mm=center[i[m]].round(5).tolist())
+    return sorted(errors), minima
 
 
 def inspect_mesh(tri, size, options):
@@ -162,52 +283,15 @@ def inspect_mesh(tri, size, options):
     if "bed_mm" in options and np.any(extent > np.array(options["bed_mm"]) + 1e-6):
         errors.append("bed_mm")
 
-    # Bounded screening. Never claim exhaustive wall or clearance certification.
-    limit = min(len(tri), 512, max(1, 3000000 // len(tri)))
-    samples = np.linspace(0, len(tri) - 1, limit, dtype=int)
-    lo, hi = tri.min(axis=1), tri.max(axis=1)
-    crossing = False
-    minima = {}
-    for i in samples:
-        if areas[i] < 1e-12:
-            continue
-        if not crossing:
-            mask = ((hi >= lo[i]) & (lo <= hi[i])).all(axis=1)
-            candidates = np.flatnonzero(mask)
-            candidates = candidates[~np.isin(ids[candidates], ids[i]).any(axis=1)]
-            if len(candidates):
-                for a, b in zip(tri[i], np.roll(tri[i], -1, axis=0)):
-                    if np.any(distances(a, b - a, tri[candidates], True) < 1 - 1e-7):
-                        crossing = True
-                        break
-        for k, sign in (("min_wall_mm", -1), ("min_gap_mm", 1)):
-            if k not in options:
-                continue
-            origin = tri[i].mean(axis=0)
-            direction = sign * normals[i] / areas[i]
-            end = origin + direction * options[k]
-            mask = (
-                (hi >= np.minimum(origin, end)) & (lo <= np.maximum(origin, end))
-            ).all(axis=1)
-            if mask.any():
-                hits = distances(origin, direction, tri[mask])
-                if (
-                    len(hits)
-                    and hits.min() < options[k] - 1e-6
-                    and hits.min() < minima.get(k, {}).get("mm", math.inf)
-                ):
-                    minima[k] = dict(
-                        mm=float(hits.min()), from_mm=origin.round(5).tolist()
-                    )
-    if crossing:
-        errors.append("triangle_crossing")
+    problems, minima = _all_faces(tri, normals, areas, options)
+    errors.extend(problems)
     errors.extend(minima)
     return dict(
         **out,
-        sampled_faces=limit,
+        sampled_faces=len(tri),
         violations=minima,
         errors=errors,
         unchecked=missing,
         verdict="fail" if errors else "incomplete" if missing else "pass",
-        scope="Sampled proper crossings and requested normal rays. Coplanar overlap and unsampled defects may be missed.",
+        scope="All faces screened for proper crossings and coplanar overlap. Normal rays sample centroids only, not minimum clearance.",
     )

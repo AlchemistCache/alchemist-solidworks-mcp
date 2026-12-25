@@ -27,16 +27,19 @@ GUIDES = {
 - validate_model checks XYZ, volume, bodies, named dimensions, material and sheet_mm on request.
 - holes_xy_mm entries are [x,y,diameter] or [x,y,diameter,axial span]. exact_bores counts full Z cylinder walls.
   A counterbore can have two walls. Axial span excludes cone tips. Split walls require separate inspection.
-- images='section' cuts at first requested X or box centre. Confirm section=true and inspect the returned image.
+- images='section' cuts at first requested X, largest suitable bore or box centre. Confirm section=true and inspect the returned image.
 - Inspect the four final views, not just verdict. For drawings use check_drawing(all_sheets=True).
-  Compare dimension names by view before and after edits. Inspect whole sheets with view_image(crop=False,triad=False).
+  Compare dimension names by view before and after edits. Inspect whole sheets with view_image(view='sheet',size=1800).
 - For assemblies see tool_help('motion'). For print files see tool_help('printing').""",
     "motion": """Assembly probe workflow
 - Use constraint_status, list_components and list_mates before changing anything. Resolve and save first.
 - edit_mate(probe=True,collision_steps=4) samples four poses through the target. Zero skips collision testing.
-  Check new_or_worse and volume_mm3. Steps cannot guarantee clearance between samples.
-- For a unique direct component, probe=True with component::D1@Feature in modify_dimension or
-  component::mate in edit_mate checks one endpoint on copies. Only standalone parts and rigid subassemblies.
+  Inspect between for extra poses triggered by crossing bounds on distance moves, including flexible assemblies.
+  Check new_or_worse and volume_mm3. Steps cannot guarantee clearance on arbitrary paths.
+- For an occurrence path from list_components, probe=True with component::D1@Feature in modify_dimension or
+  component::mate in edit_mate checks one endpoint on copies. Use standalone parts and rigid ancestors.
+  For repeated members, [*] before :: explicitly targets every occurrence in one parent and configuration.
+  Example: Guide-1/Slider-1[*]::D1@Sketch1. Check affected before interpreting results.
 - Inspect a problem pair with view_image(focus=[...],isolate=True). Compare clearance_check separately.
 - Review free motion deliberately. Failures need geometry or mate changes before applying a real edit.""",
     "printing": """Printing and export
@@ -44,8 +47,8 @@ GUIDES = {
 - export_document with formats=["STL","3MF"] and print_profile={} checks the exported files and XYZ scale.
   Optional bed_mm=[X,Y,Z], min_wall_mm, min_gap_mm and scale_tolerance_mm (default 0.1).
 - Check print_checks for each path and partial export failures. STL assumes mm. Bed uses exported orientation.
-- Open edges, inconsistent winding, nonpositive volume, sampled triangle crossings and short normal rays fail.
-  Sampling cannot certify coplanar overlap, every gap or wall. Inspect the layer preview in your slicer.""",
+- Open edges, inconsistent winding, nonpositive volume, proper triangle crossings, coplanar overlap and short normal rays fail.
+  Centroid rays test every face but can miss local gaps or thin spots. Inspect the layer preview in your slicer.""",
     "start": """Getting started
 - ensure_ready first (starts / attaches the hidden SolidWorks instance; the first start takes up to a minute).
 - open_document / open_new_part / open_new_assembly; list_open_documents; close_document(close_all).

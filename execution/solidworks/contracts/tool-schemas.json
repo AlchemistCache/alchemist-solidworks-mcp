@@ -925,7 +925,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "view_image": {
-  "description": "[mm/deg/kg] SEE the model: PNG of the active document returned as an image. view: front/back/left/right/top/ bottom/iso/trimetric/dimetric or '*<named view>'; ANY direction: view_dir = [x,y,z] from the model toward you ([1,1,1] = iso, [-1,1,-1] = iso from behind-left, [0,-1,0] = from below), up = the screen's up (default +Y). CLOSE-UP of a unit: focus = components to zoom to (isolate=True hides everything else), or focus_box_mm = [x1,y1,z1,x2,y2,z2] in model / assembly space — far better than a bigger picture of the whole machine (a unit covered by others from that side: isolate=True, or a section). size = the LONG side in px (≤2000; image tokens grow with the area); long narrow parts get it too. display shaded_edges (default; edges keep light parts visible), shaded, hlr, hlv, wireframe. Optional section through a plane (+offset), hidden components. The answer's view_axes say which model axis points right / up / toward you; triad draws them in a corner. render=True: a presentation picture — perspective, shadows, ambient occlusion, full-scene anti-aliasing, no edge lines (slower; for showing a design, not for checking it). Auto-cropped; saved to file_path or a temp file.",
+  "description": "[mm/deg/kg] PNG of active doc. sheet fits a drawing and checks label size. front/back/left/right/top/ bottom/iso/trimetric/dimetric or '*<named view>'; ANY direction: view_dir = [x,y,z] from the model toward you ([1,1,1] = iso, [-1,1,-1] = iso from behind-left, [0,-1,0] = from below), up = the screen's up (default +Y). CLOSE-UP of a unit: focus = components to zoom to (isolate=True hides everything else), or focus_box_mm = [x1,y1,z1,x2,y2,z2] in model / assembly space — far better than a bigger picture of the whole machine (a unit covered by others from that side: isolate=True, or a section). size = the LONG side in px (≤2000; image tokens grow with the area); long narrow parts get it too. display shaded_edges (default; edges keep light parts visible), shaded, hlr, hlv, wireframe. Optional section through a plane (+offset), hidden components. The answer's view_axes say which model axis points right / up / toward you; triad draws them in a corner. render=True: a presentation picture — perspective, shadows, ambient occlusion, full-scene anti-aliasing, no edge lines (slower; for showing a design, not for checking it). Auto-cropped; saved to file_path or a temp file.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -1120,7 +1120,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "edit_mate": {
-  "description": "[mm/deg/kg] Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy. collision_steps=1..10 checks overlaps at sampled positions including target (probe only, rigid subassemblies). For a unique rigid child use component::mate with probe=True for one endpoint.",
+  "description": "[mm/deg/kg] Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy. collision_steps=1..10 checks motion in probes. path::mate probes one rigid child endpoint. See tool_help('motion').",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -2071,7 +2071,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "validate_model": {
-  "description": "[mm/deg/kg] Check part and sketch constraints. holes_xy_mm = [[x,y,diameter,optional axial span]] for Z bores. exact_bores checks full wall count. section cuts first requested bore or X midpoint. Only full inward cylinders are counted. Span excludes drill tips. No forced rebuild. Use exact part material, sheet_mm for base flange and D1@Feature for dimensions_mm.",
+  "description": "[mm/deg/kg] Check part and sketch constraints. holes_xy_mm = [[x,y,diameter,optional axial span]] for Z bores. exact_bores checks full wall count. section cuts requested or largest bore, else X midpoint. Only full inward cylinders are counted. Span excludes drill tips. No forced rebuild. Use exact part material, sheet_mm for base flange and D1@Feature for dimensions_mm.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",

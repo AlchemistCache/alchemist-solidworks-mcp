@@ -384,7 +384,7 @@ namespace SolidworksExecution.Services
             return new JObject { ["feature"] = f.Name, ["type"] = f.GetTypeName2(), ["components_total"] = Comps(a, true).Count };
         });
         // Trial edits never select entities or change part parameters. Only the assembly is copied.
-        private static Dictionary<string, string> ProbeParts(IAssemblyDoc assembly)
+        private static Dictionary<string, string> ProbeParts(IAssemblyDoc assembly, ICollection<string> redirected = null, bool allowFlexible = false)
         {
             var parts = new Dictionary<string, string>();
             if (assembly.GetComponentCount(false) == 0)
@@ -392,11 +392,13 @@ namespace SolidworksExecution.Services
             foreach (var c in Comps(assembly, false))
             {
                 var d = c.GetModelDoc2() as IModelDoc2;
-                if (d == null || c.IsVirtual || CompState(c) != "resolved" || d.GetSaveFlag())
+                if (d == null || c.IsVirtual || CompState(c) != "resolved"
+                    || (d.GetSaveFlag() && !(redirected?.Contains(d.GetPathName()) ?? false)))
                     throw new ToolFail("UNSUPPORTED_COMPONENT", $"Resolve and save {c.Name2} before probing ({CompState(c)}, modified={d?.GetSaveFlag()}).");
                 if (d is IAssemblyDoc)
                 {
-                    if (c.Solving != (int)swComponentSolvingOption_e.swComponentRigidSolving
+                    if ((c.Solving != (int)swComponentSolvingOption_e.swComponentRigidSolving
+                        && !(allowFlexible && c.Solving == (int)swComponentSolvingOption_e.swComponentFlexibleSolving))
                         || !d.GetPathName().EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
                         || c.IGetChildrenCount() == 0 || c.GetHiddenUnloadedChildrenCount() != 0)
                         throw new ToolFail("UNSUPPORTED_COMPONENT", $"Load a complete rigid subassembly ({c.Name2}).");
@@ -413,7 +415,7 @@ namespace SolidworksExecution.Services
 
         // InterferenceDetectionManager can return the active document's empty result for a
         // hidden trial. Intersect disposable solids in root coordinates, never original bodies.
-        private static Dictionary<string, double> ProbeContacts(IAssemblyDoc a)
+        private static Dictionary<string, double> ProbeContacts(IAssemblyDoc a, Dictionary<string,double[]> bounds = null)
         {
             var solids = new List<(string name, IBody2 body, double[] box)>();
             foreach (var c in Comps(a, false))
@@ -423,12 +425,15 @@ namespace SolidworksExecution.Services
                 if (bodies == null || bodies.Length == 0)
                     throw new ToolFail("CHECK_INCOMPLETE", $"No solid geometry for {c.Name2}.");
                 var xf = c.Transform2;
+                int bodyIndex = 0;
                 foreach (IBody2 body in bodies)
                 {
                     var placed = body.Copy() as IBody2;
                     if (xf == null || placed == null || !placed.ApplyTransform(xf))
                         throw new ToolFail("CHECK_INCOMPLETE", $"Cannot position {c.Name2}.");
-                    solids.Add((c.Name2, placed, (double[])placed.GetBodyBox()));
+                    var box = (double[])placed.GetBodyBox();
+                    solids.Add((c.Name2, placed, box));
+                    if (bounds != null) bounds.Add(c.Name2 + "|" + bodyIndex++, box);
                 }
             }
             if (solids.Count == 0) throw new ToolFail("CHECK_INCOMPLETE", "No solids.");
@@ -492,35 +497,71 @@ namespace SolidworksExecution.Services
             CheckProbeSource(assembly, source);
             var original = ProbeParts(assembly);
             string member = PStr(p, "component");
-            var target = Comps(assembly, true).SingleOrDefault(c => c.Name2 == member)
-                ?? throw new ToolFail("COMPONENT_NOT_FOUND", "Use an exact top-level occurrence name.");
+            bool shared = member != null && member.EndsWith("[*]", StringComparison.Ordinal);
+            if (shared) member = member.Substring(0, member.Length - 3);
+            var tree = Comps(assembly, false);
+            var target = tree.SingleOrDefault(c => c.Name2 == member)
+                ?? throw new ToolFail("COMPONENT_NOT_FOUND", "Use the occurrence path from list_components.");
             string file = target.GetPathName(), config = target.ReferencedConfiguration;
             bool isMate = p["mate"] != null;
             if (isMate != (target.GetModelDoc2() is IAssemblyDoc))
                 throw new ToolFail("BAD_PARAMETER", "Use edit_mate for a subassembly or modify_dimension for a part.");
-            if (Comps(assembly, false).Count(c => string.Equals(c.GetPathName(), file, StringComparison.OrdinalIgnoreCase)) != 1)
-                throw new ToolFail("SHARED_COMPONENT", "The trial member must occur only once in this assembly.");
+            var chain = new List<IComponent2>();
+            for (var node = target; node != null && !node.IsRoot(); node = node.GetParent() as IComponent2)
+                chain.Add(node);
+            var occurrences = tree.Where(c => string.Equals(c.GetPathName(), file, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (occurrences.Count > 1 && !shared)
+                throw new ToolFail("SHARED_COMPONENT", "Append [*] to the component path to probe all occurrences in the same parent.");
+            if (occurrences.Any(c => c.ReferencedConfiguration != config ||
+                (c.GetParent() as IComponent2)?.Name2 != (target.GetParent() as IComponent2)?.Name2))
+                throw new ToolFail("SHARED_COMPONENT", "Repeated members need the same parent and configuration.");
+            foreach (var node in chain.Skip(1))
+                if (tree.Count(c => c.GetPathName() == node.GetPathName()) != 1)
+                    throw new ToolFail("SHARED_COMPONENT", "A shared ancestor cannot be isolated.");
             if (isMate && ((p["value_mm"] == null) == (p["value_deg"] == null)
                 || p["suppressed"] != null || PBool(p, "flip", false) || PBool(p, "delete", false)
                 || p["entities"] != null || p["new_name"] != null || PInt(p, "collision_steps", 0) > 1))
                 throw new ToolFail("BAD_PARAMETER", "Probe one distance or angle at the target pose.");
-            string tmp = Path.Combine(Path.GetTempPath(), "sw_member_" + Guid.NewGuid().ToString("N") + Path.GetExtension(file));
-            File.Copy(file, tmp);
+            // Duplicate just the dependency chain, from the leaf up. Redirect only copies.
+            var copies = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            string originalName(string n)
+            {
+                foreach (var entry in copies)
+                    n = n.Replace(Path.GetFileNameWithoutExtension(entry.Value), Path.GetFileNameWithoutExtension(entry.Key));
+                return n;
+            }
             try
             {
-                File.SetAttributes(tmp, FileAttributes.Normal);
+                foreach (var node in chain)
+                {
+                    string src = node.GetPathName();
+                    string dest = Path.Combine(Path.GetTempPath(), "sw_member_" + Guid.NewGuid().ToString("N") + Path.GetExtension(src));
+                    File.Copy(src, dest);
+                    copies.Add(src, dest);
+                    File.SetAttributes(dest, FileAttributes.Normal);
+                }
+                string tmp = copies[file];
                 return OnProbeCopy(source, (copy, w) =>
                 {
                     var a = (IAssemblyDoc)copy;
-                    var trial = ProbeParts(a);
-                    string mapped = trial.SingleOrDefault(x => x.Value == tmp + "|" + config).Key;
-                    if (mapped == null || trial.Count != original.Count || trial.Any(x =>
+                    // Redirecting a copied subassembly dirties it on load. Original documents must stay clean.
+                    var trial = ProbeParts(a, copies.Values);
+                    var seen = new HashSet<string>();
+                    foreach (var entry in trial)
                     {
-                        string n = x.Key.StartsWith(mapped + "/", StringComparison.Ordinal)
-                            ? member + x.Key.Substring(mapped.Length) : x.Key;
-                        return x.Key != mapped && (!original.TryGetValue(n, out var v) || v != x.Value);
-                    })) throw new ToolFail("REFERENCE_CHANGED", "Could not verify copied member and dependencies.");
-                    var child = Comps(a, true).Single(c => c.Name2 == mapped).GetModelDoc2() as IModelDoc2;
+                        string n = originalName(entry.Key);
+                        if (!seen.Add(n) || !original.TryGetValue(n, out var spec))
+                            throw new ToolFail("REFERENCE_CHANGED", "Could not map " + n);
+                        int bar = spec.IndexOf('|');
+                        if (copies.TryGetValue(spec.Substring(0, bar), out var replacement))
+                            spec = replacement + spec.Substring(bar);
+                        if (entry.Value != spec)
+                            throw new ToolFail("REFERENCE_CHANGED", "Unexpected dependency for " + n);
+                    }
+                    if (seen.Count != original.Count)
+                        throw new ToolFail("REFERENCE_CHANGED", "The trial lost a component.");
+                    var loaded = Comps(a, false);
+                    var child = loaded.Single(c => originalName(c.Name2) == member).GetModelDoc2() as IModelDoc2;
                     if (child == null || child.GetPathName() != tmp ||
                         (child.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name != config)
                         throw new ToolFail("REFERENCE_CHANGED", "Child path or configuration mismatch.");
@@ -554,7 +595,15 @@ namespace SolidworksExecution.Services
                         result["part_warnings"] = result["warnings"];
                     }
                     if (!copy.ForceRebuild3(true)) errors.Add("Parent rebuild failed");
-                    foreach (var d in isMate ? new[] { copy, child } : new[] { copy })
+                    var parents = chain.Skip(1).Select(node => loaded.Single(c => originalName(c.Name2) == node.Name2)
+                        .GetModelDoc2() as IModelDoc2).ToList();
+                    foreach (var parent in parents)
+                        if (parent == null || !copies.Values.Contains(parent.GetPathName()) || !parent.ForceRebuild3(true))
+                            throw new ToolFail("REBUILD_FAILED", "Cannot rebuild an isolated parent.");
+                    if (parents.Count != 0 && !copy.ForceRebuild3(true)) errors.Add("Root rebuild failed");
+                    if (isMate) parents.Insert(0, child);
+                    parents.Add(copy);
+                    foreach (var d in parents)
                     {
                         foreach (var mate in MateFeatures(d))
                             if (!mate.IsSuppressed() && mate.GetErrorCode2(out bool warn) != 0)
@@ -569,9 +618,8 @@ namespace SolidworksExecution.Services
                     var hits = ProbeContacts(a);
                     var check = CompareContacts(baseline, hits, 1, errors);
                     foreach (var pair in (check["collisions"] as JArray) ?? new JArray())
-                        foreach (var item in pair["components"].Values<string>().ToList().Select((n, i) => (n, i)))
-                            if (item.n == mapped || item.n.StartsWith(mapped + "/", StringComparison.Ordinal))
-                                pair["components"][item.i] = member + item.n.Substring(mapped.Length);
+                        pair["components"] = new JArray(pair["components"].Values<string>().Select(originalName));
+                    result["affected"] = new JArray(occurrences.Select(c => c.Name2));
                     if (hits.Count > (int)check["new_or_worse"]) alerts.Add("Pre-existing interference remains");
                     if (w != 0) alerts.Add("Open warnings: " + w);
                     result["probe"] = true;
@@ -584,17 +632,75 @@ namespace SolidworksExecution.Services
                     return result;
                 }, parent =>
                 {
-                    if (!_solidWorks.ReplaceReferencedDocument(parent, file, tmp))
-                        throw new ToolFail("PROBE_FAILED", "Could not redirect the copied parent.");
+                    for (int i = 0; i < chain.Count; i++)
+                    {
+                        string src = chain[i].GetPathName();
+                        string owner = i + 1 == chain.Count ? parent : copies[chain[i + 1].GetPathName()];
+                        if (!_solidWorks.ReplaceReferencedDocument(owner, src, copies[src]))
+                            throw new ToolFail("PROBE_FAILED", "Could not redirect the copied parent.");
+                    }
                 });
             }
             finally
             {
-                var opened = OpenDocs().FirstOrDefault(x => x.GetPathName() == tmp);
-                if (opened != null) _solidWorks.CloseDoc(opened.GetTitle());
-                File.Delete(tmp);
+                foreach (var node in chain.AsEnumerable().Reverse())
+                {
+                    if (!copies.TryGetValue(node.GetPathName(), out var temp)) continue;
+                    var opened = OpenDocs().FirstOrDefault(x => x.GetPathName() == temp);
+                    if (opened != null) _solidWorks.CloseDoc(opened.GetTitle());
+                    File.Delete(temp);
+                }
             }
         });
+
+        // Find overlap intervals of linearly translating bounds. Bounds alone are never
+        // a collision verdict. Re-solve a candidate in SolidWorks and test actual solids.
+        private static List<double> MotionCandidates(Dictionary<string,double[]> first,
+            Dictionary<string,double[]> last, JArray alerts)
+        {
+            var names = first.Keys.ToArray();
+            var times = new HashSet<double>();
+            if (names.Length > 600)
+            {
+                alerts.Add("Over 600 solids: sampled poses only");
+                return new List<double>();
+            }
+            for (int i = 0; i < names.Length; i++)
+            {
+                var a = first[names[i]]; var b = last[names[i]];
+                for (int j = 0; j < i; j++)
+                {
+                    var c = first[names[j]]; var d = last[names[j]];
+                    double enter = 0, exit = 1;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        // Positive overlap requires both interval inequalities on every axis.
+                        void Clip(double from, double to)
+                        {
+                            const double tol = 1e-9;
+                            if (from <= tol && to <= tol) exit = -1;
+                            else if (from <= tol) enter = Math.Max(enter, from / (from - to));
+                            else if (to <= tol) exit = Math.Min(exit, from / (from - to));
+                        }
+                        Clip(a[k+3]-c[k], b[k+3]-d[k]);
+                        Clip(c[k+3]-a[k], d[k+3]-b[k]);
+                    }
+                    // Endpoints were already checked. Only test intervals between them.
+                    if (enter >= exit || enter <= 0 || exit >= 1) continue;
+                    times.Add(Math.Round((enter + exit) * .5, 8));
+                    if (times.Count > 8)
+                    {
+                        alerts.Add("Additional overlap intervals not tested");
+                        return times.OrderBy(x => x).Take(8).ToList();
+                    }
+                }
+            }
+            return times.OrderBy(x => x).ToList();
+        }
+
+        private static HashSet<string> FlexibleChildren(IAssemblyDoc a) =>
+            new HashSet<string>(Comps(a, false).Where(c => c.GetModelDoc2() is IAssemblyDoc &&
+                c.Solving == (int)swComponentSolvingOption_e.swComponentFlexibleSolving).Select(c => c.Name2));
 
         public ExecutionResponse ProbeMate(ToolRequest request) => Run(request, false, p =>
         {
@@ -613,20 +719,27 @@ namespace SolidworksExecution.Services
             int steps = PInt(p, "collision_steps", 0);
             if (steps < 0 || steps > 10 || (suppress.HasValue && steps > 1))
                 throw new ToolFail("BAD_PARAMETER", "Use 1..10 collision steps, at most one for suppression.");
-            var parts = ProbeParts(assembly);
+            var parts = ProbeParts(assembly, allowFlexible: true);
+            var flexible = FlexibleChildren(assembly);
+            var flexBefore = Comps(assembly, false).Where(c => flexible.Any(n => c.Name2.StartsWith(n + "/", StringComparison.Ordinal)))
+                .ToDictionary(c => c.Name2, TransformJson);
             var before = Comps(assembly, true).ToDictionary(c => c.Name2, TransformJson);
             var mates = new HashSet<string>(MateFeatures(source).Select(f => f.Name));
             return OnProbeCopy(source, (copy, warnings) =>
             {
                 var a = (IAssemblyDoc)copy;
-                var trial = ProbeParts(a);
+                var trial = ProbeParts(a, allowFlexible: true);
+                if (!flexible.SetEquals(FlexibleChildren(a)))
+                    throw new ToolFail("REFERENCE_CHANGED", "Flexible solving changed in copy.");
                 if (trial.Count != parts.Count || parts.Any(x => !trial.TryGetValue(x.Key, out var file) || file != x.Value))
                     throw new ToolFail("REFERENCE_CHANGED", "Copy resolved different parts or configurations.");
                 var f = FindMate(copy, name);
                 var errors = new JArray();
                 var alerts = new JArray();
                 var checks = new JArray();
-                var baseline = steps > 0 ? ProbeContacts(a) : null;
+                bool linear = steps > 0 && key == "value_mm" && !suppress.HasValue;
+                var bounds = linear ? new Dictionary<string,double[]>() : null;
+                var baseline = steps > 0 ? ProbeContacts(a, bounds) : null;
                 double start = (double?)original[key] ?? 0;
                 double target = PNum(p, key, 0);
                 int count = Math.Max(1, steps);
@@ -653,8 +766,38 @@ namespace SolidworksExecution.Services
                         errors.Add("Requested change did not hold at step " + i);
                     if (Comps(a, false).Count != trial.Count)
                         throw new ToolFail("CHECK_INCOMPLETE", "Component count changed during trial.");
-                    var hits = ProbeContacts(a);
+                    var end = linear ? new Dictionary<string,double[]>() : null;
+                    var hits = ProbeContacts(a, end);
                     var check = CompareContacts(baseline, hits, i, errors);
+                    if (linear)
+                    {
+                        var extra = new JArray();
+                        foreach (double fraction in MotionCandidates(bounds, end, alerts))
+                        {
+                            double candidate = start + (target - start) * (i - 1 + fraction) / count;
+                            SetMateValue(f, candidate / MM);
+                            if (!copy.ForceRebuild3(true)) errors.Add("Intermediate rebuild failed");
+                            f = FindMate(copy, name);
+                            var observed = (double?)MateInfo(f)[key];
+                            if (!observed.HasValue || Math.Abs(observed.Value - candidate) > .0001)
+                                errors.Add("Intermediate value did not hold");
+                            var between = CompareContacts(baseline, ProbeContacts(a), i, errors);
+                            between[key] = observed;
+                            if ((int)between["new_or_worse"] == 0)
+                                alerts.Add("Swept bounds overlap. Inspect the interval around " + candidate + " mm.");
+                            extra.Add(between);
+                        }
+                        if (extra.Count > 0)
+                        {
+                            check["between"] = extra;
+                            SetMateValue(f, value / MM);
+                            if (!copy.ForceRebuild3(true)) errors.Add("Endpoint rebuild failed");
+                            f = FindMate(copy, name);
+                            if (!JToken.DeepEquals(JObject.FromObject(hits), JObject.FromObject(ProbeContacts(a))))
+                                alerts.Add("Contact changed after returning to the endpoint");
+                        }
+                        bounds = end;
+                    }
                     if (!suppress.HasValue) check[key] = value;
                     checks.Add(check);
                 }
@@ -678,6 +821,19 @@ namespace SolidworksExecution.Services
                     string status = ConstraintState(c);
                     if (status == "over_defined") errors.Add(c.Name2 + ": " + status);
                     if (status == "under_defined" || status == "unknown") alerts.Add(c.Name2 + ": " + status);
+                }
+                if (flexible.Count > 0)
+                {
+                    result["flexible"] = new JArray(flexible);
+                    foreach (var child in Comps(a, false).Where(c => flexBefore.ContainsKey(c.Name2)))
+                    {
+                        var position = TransformJson(child);
+                        if (position == null || flexBefore[child.Name2] == null) alerts.Add("Unknown position " + child.Name2);
+                        else if (!JToken.DeepEquals(position, flexBefore[child.Name2])) moved.Add(child.Name2);
+                        string status = ConstraintState(child);
+                        if (status == "over_defined") errors.Add(child.Name2 + ": " + status);
+                        if (status == "under_defined" || status == "unknown") alerts.Add(child.Name2 + ": " + status);
+                    }
                 }
                 if (!match) errors.Add("Requested change did not hold");
                 if (warnings != 0) alerts.Add("Open warnings: " + warnings);

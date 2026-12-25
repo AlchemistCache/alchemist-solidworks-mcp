@@ -83,3 +83,14 @@ def test_3mf_placement(tmp_path):
         )
     points, unit = read_mesh(p)
     assert unit == "inch" and np.allclose(points[0, 1], [76.2, 0, 0])
+
+
+def test_every_triangle_and_coplanar_overlap():
+    tri = cube()
+    repeated = np.concatenate([tri + [i * 2, 0, 0] for i in range(64)])
+    out = inspect_mesh(repeated, [127, 1, 1], dict(min_wall_mm=0.5, min_gap_mm=0.5))
+    assert out["sampled_faces"] == 768 and out["verdict"] == "pass"
+    overlap = inspect_mesh(
+        np.concatenate([tri, tri + [0.25, 0.5, 0]]), [1.25, 1.5, 1], {}
+    )
+    assert "coplanar_overlap" in overlap["errors"]

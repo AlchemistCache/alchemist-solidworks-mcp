@@ -65,7 +65,7 @@ def register(mcp, tool):
                        holes_xy_mm: list[list[float]] = [], material: str = "", sheet_mm: float | None = None,
                        images: Literal["none", "iso", "final", "section"] = "final", exact_bores: bool = False):
         """Check part and sketch constraints. holes_xy_mm = [[x,y,diameter,optional axial span]] for Z bores.
-        exact_bores checks full wall count. section cuts first requested bore or X midpoint.
+        exact_bores checks full wall count. section cuts requested or largest bore, else X midpoint.
         Only full inward cylinders are counted. Span excludes drill tips. No forced rebuild.
         Use exact part material, sheet_mm for base flange and D1@Feature for dimensions_mm."""
         import math
@@ -98,7 +98,7 @@ def register(mcp, tool):
             size = read("bbox") if size_mm or images == "section" else tree
             geometry = read("geometry")
             mass = read("mass_properties") if volume_mm3 is not None else tree
-            walls = read("faces") if holes_xy_mm or exact_bores else tree
+            walls = read("faces") if holes_xy_mm or exact_bores or images == "section" else tree
             for item in (size, geometry, mass, walls):
                 if (item.get("document"), item.get("state_version")) != (tree.get("document"), tree.get("state_version")):
                     raise fail("MODEL_CHANGED", "The active part changed during validation. Retry.")
@@ -115,7 +115,12 @@ def register(mcp, tool):
             items = [{"view": v, "inspection": True} for v in names]
             if images == "section":
                 box = size["bbox_mm"]
-                x = holes_xy_mm[0][0] if holes_xy_mm else (box[0] + box[3]) / 2
+                bores = [f for f in walls.get("faces", []) if f.get("bore") and abs(f["axis"][0]) < 1e-6]
+                x = (box[0] + box[3]) / 2
+                if holes_xy_mm:
+                    x = holes_xy_mm[0][0]
+                elif bores:
+                    x = max(bores, key=lambda f: f["radius"])["origin"][0]
                 items = [{"view": "iso", "inspection": True, "section_plane": "Right Plane", "section_offset_mm": x}]
             rows, pictures = capture_views(items, "shaded_edges", 400, [], False, "")
             return [dump({**result, "views": rows})] + pictures

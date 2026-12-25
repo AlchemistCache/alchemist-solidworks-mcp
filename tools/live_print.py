@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def check_print(call):
+def check_print(call, slicer=None):
     part = call("open_new_part")["document"]
     try:
         call("create_sketch", plane="Front Plane")
@@ -22,6 +22,8 @@ def check_print(call):
                 for row in reports.values():
                     assert row["size_mm"] == [30, 20, 5] and row["signed_mm3"] == 3000
                     assert row["errors"] == ([] if wall == 4 else ["min_wall_mm"])
+            if slicer:
+                slice_both(Path(folder), slicer)
             single = call(
                 "export_document",
                 file_path=str(Path(folder) / "bed.stl"),
@@ -32,6 +34,10 @@ def check_print(call):
         call("add_sketch_entity", entity_type="circle", cx=10, cy=10, radius=3)
         call("define_sketch")
         call("extrude_feature", feature_type="cut", through=True, direction=[0, 0, 1])
+        auto = call("validate_model", images="section")
+        assert (
+            auto["views"][0]["section"] and auto["views"][0]["section_offset_mm"] == 10
+        )
         ok = call(
             "validate_model",
             holes_xy_mm=[[10, 10, 6, 5]],
@@ -63,3 +69,51 @@ def check_print(call):
                 assert ("min_gap_mm" in check["errors"]) == (limit == 7)
     finally:
         call("close_document", titles=[part], include_modified=True)
+
+
+def slice_both(folder, slicer):
+    """Offline smoke test only. No device profile or upload. Discard generated G-code."""
+    import json
+    import subprocess
+    import zipfile
+
+    settings = folder / "machine.json"
+    settings.write_text(
+        json.dumps(
+            {
+                "type": "machine",
+                "name": "Offline test",
+                "from": "User",
+                "use_relative_e_distances": "0",
+            }
+        )
+    )
+    for ext in ("stl", "3mf"):
+        out = folder / ("slice_" + ext + ".3mf")
+        subprocess.run(
+            [
+                str(slicer),
+                "--load-settings",
+                str(settings),
+                "--arrange",
+                "1",
+                "--slice",
+                "0",
+                "--outputdir",
+                str(folder),
+                "--export-3mf",
+                out.name,
+                str(folder / ("box." + ext)),
+            ],
+            cwd=folder,
+            timeout=90,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        with zipfile.ZipFile(out) as archive:
+            gcode = archive.read("Metadata/plate_1.gcode")
+            assert (
+                b"total layer number: 25" in gcode
+                and b"max_z_height: 5.00" in gcode
+                and b"G1 X" in gcode
+            )

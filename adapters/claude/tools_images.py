@@ -19,7 +19,7 @@ def register(mcp, tool):
                    hide_components: list[str] = [], section_plane: str = "", section_offset_mm: float = 0.0,
                    section_reverse: bool = False, crop: bool = True, triad: bool = True, render: bool = False,
                    file_path: str = ""):
-        """SEE the model: PNG of the active document returned as an image. view: front/back/left/right/top/
+        """PNG of active doc. sheet fits a drawing and checks label size. front/back/left/right/top/
         bottom/iso/trimetric/dimetric or '*<named view>'; ANY direction: view_dir = [x,y,z] from the model toward you
         ([1,1,1] = iso, [-1,1,-1] = iso from behind-left, [0,-1,0] = from below), up = the screen's up (default +Y).
         CLOSE-UP of a unit: focus = components to zoom to (isolate=True hides everything else), or focus_box_mm =
