@@ -188,3 +188,12 @@ def test_mate_probe_never_falls_back_to_real_edit(fake):
         ("probe_mate", dict(mate="Gap", suppressed=False, flip=False, delete=False)),
         ("edit_mate", dict(mate="Gap", value_mm=50, flip=False, delete=False)),
     ]
+
+
+def test_motion_check_requires_probe_and_uses_its_own_route(fake):
+    args = dict(mate="Gap", value_mm=80, collision_steps=2)
+    with pytest.raises(Exception, match="requires probe"):
+        _call("edit_mate", args)
+    assert not fake
+    _call("edit_mate", {**args, "probe": True})
+    assert fake == [("probe_mate_motion", dict(**args, flip=False, delete=False))]

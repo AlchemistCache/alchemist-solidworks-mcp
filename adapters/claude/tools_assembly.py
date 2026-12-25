@@ -262,18 +262,20 @@ def register(mcp, tool):
     # ------------------------------------------------------------------ mates
     @tool
     def list_mates(component: str = "", errors_only: bool = False, max_items: int = 200) -> str:
-        """Mates of the ACTIVE assembly (incl. mate folders): name, type, alignment, value_mm / value_deg,
-        components, suppressed, and error (over-defined / unsatisfied). Filter by component substring or
-        errors_only. Lighter than analyze_assembly(mates)."""
+        """Assembly mates incl. folders, alignment, mm/deg, suppression and errors. Filter by component substring or errors_only."""
         return call_mm("list_mates", dict(component=component, errors_only=errors_only, max_items=max_items))
 
     @tool
     def edit_mate(mate: str, value_mm: Optional[float] = None, value_deg: Optional[float] = None,
                   flip: bool = False, suppressed: Optional[bool] = None, new_name: str = "",
-                  entities: list[dict] = [], delete: bool = False, probe: bool = False) -> str:
-        """Edit a mate. probe=True tests one distance, angle or suppression on a saved flat assembly copy.
-        Without probe also flip, rename, delete or replace entities (component + face_index/edge_index, plane with optional component, or component)."""
-        return call_mm("probe_mate" if probe else "edit_mate", dict(mate=mate, value_mm=value_mm, value_deg=value_deg, flip=flip,
+                  entities: list[dict] = [], delete: bool = False, probe: bool = False,
+                  collision_steps: int = 0) -> str:
+        """Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy.
+        collision_steps=1..10 checks overlaps at sampled positions including target (probe only, rigid subassemblies). Normal edits also flip, rename, delete or replace entities."""
+        if collision_steps and not probe:
+            raise ValueError("collision_steps requires probe=True")
+        route = "probe_mate_motion" if collision_steps else "probe_mate" if probe else "edit_mate"
+        return call_mm(route, dict(collision_steps=collision_steps or None, mate=mate, value_mm=value_mm, value_deg=value_deg, flip=flip,
                      suppressed=suppressed, new_name=new_name, entities=entities, delete=delete))
 
     @tool

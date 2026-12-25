@@ -1105,7 +1105,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "list_mates": {
-  "description": "[mm/deg/kg] Mates of the ACTIVE assembly (incl. mate folders): name, type, alignment, value_mm / value_deg, components, suppressed, and error (over-defined / unsatisfied). Filter by component substring or errors_only. Lighter than analyze_assembly(mates).",
+  "description": "[mm/deg/kg] Assembly mates incl. folders, alignment, mm/deg, suppression and errors. Filter by component substring or errors_only.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -1118,7 +1118,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "edit_mate": {
-  "description": "[mm/deg/kg] Edit a mate. probe=True tests one distance, angle or suppression on a saved flat assembly copy. Without probe also flip, rename, delete or replace entities (component + face_index/edge_index, plane with optional component, or component).",
+  "description": "[mm/deg/kg] Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy. collision_steps=1..10 checks overlaps at sampled positions including target (probe only, rigid subassemblies). Normal edits also flip, rename, delete or replace entities.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -1131,7 +1131,8 @@
     "new_name": "string (optional, default \"\")",
     "entities": "array (optional, default [])",
     "delete": "boolean (optional, default false)",
-    "probe": "boolean (optional, default false)"
+    "probe": "boolean (optional, default false)",
+    "collision_steps": "integer (optional, default 0)"
    }
   },
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"

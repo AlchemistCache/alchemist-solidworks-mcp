@@ -387,17 +387,78 @@ namespace SolidworksExecution.Services
         private static Dictionary<string, string> ProbeParts(IAssemblyDoc assembly)
         {
             var parts = new Dictionary<string, string>();
-            foreach (var c in Comps(assembly, true))
+            if (assembly.GetComponentCount(false) == 0)
+                throw new ToolFail("NO_COMPONENTS", "No resolved parts.");
+            foreach (var c in Comps(assembly, false))
             {
                 var d = c.GetModelDoc2() as IModelDoc2;
-                if (!(d is IPartDoc) || c.IsVirtual || CompState(c) != "resolved" || d.GetSaveFlag()
-                    || !d.GetPathName().EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)
+                if (d == null || c.IsVirtual || CompState(c) != "resolved" || d.GetSaveFlag())
+                    throw new ToolFail("UNSUPPORTED_COMPONENT", $"Resolve and save {c.Name2} before probing.");
+                if (d is IAssemblyDoc)
+                {
+                    if (c.Solving != (int)swComponentSolvingOption_e.swComponentRigidSolving
+                        || !d.GetPathName().EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
+                        || c.IGetChildrenCount() == 0 || c.GetHiddenUnloadedChildrenCount() != 0)
+                        throw new ToolFail("UNSUPPORTED_COMPONENT", $"Load a complete rigid subassembly ({c.Name2}).");
+                }
+                else if (!(d is IPartDoc) || !d.GetPathName().EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)
                     || d.Extension.ListExternalFileReferencesCount() != 0)
-                    throw new ToolFail("UNSUPPORTED_COMPONENT", $"Resolve and save standalone parts before probing ({c.Name2}).");
+                    throw new ToolFail("UNSUPPORTED_COMPONENT", $"Use standalone parts ({c.Name2}).");
                 parts.Add(c.Name2, d.GetPathName() + "|" + c.ReferencedConfiguration);
             }
-            if (parts.Count == 0) throw new ToolFail("NO_COMPONENTS", "No resolved parts.");
+            if (parts.Count != assembly.GetComponentCount(false))
+                throw new ToolFail("CHECK_INCOMPLETE", "Component traversal incomplete.");
             return parts;
+        }
+
+        // InterferenceDetectionManager can return the active document's empty result for a
+        // hidden trial. Intersect disposable solids in root coordinates, never original bodies.
+        private static Dictionary<string, double> ProbeContacts(IAssemblyDoc a)
+        {
+            var solids = new List<(string name, IBody2 body, double[] box)>();
+            foreach (var c in Comps(a, false))
+            {
+                if (c.GetModelDoc2() is IAssemblyDoc) continue;
+                var bodies = c.GetBodies3((int)swBodyType_e.swSolidBody, out _) as object[];
+                if (bodies == null || bodies.Length == 0)
+                    throw new ToolFail("CHECK_INCOMPLETE", $"No solid geometry for {c.Name2}.");
+                var xf = c.Transform2;
+                foreach (IBody2 body in bodies)
+                {
+                    var placed = body.Copy() as IBody2;
+                    if (xf == null || placed == null || !placed.ApplyTransform(xf))
+                        throw new ToolFail("CHECK_INCOMPLETE", $"Cannot position {c.Name2}.");
+                    solids.Add((c.Name2, placed, (double[])placed.GetBodyBox()));
+                }
+            }
+            if (solids.Count == 0) throw new ToolFail("CHECK_INCOMPLETE", "No solids.");
+            solids.Sort((x, y) => x.box[0].CompareTo(y.box[0]));
+            var pairs = new Dictionary<string, double>();
+            for (int i = 0; i < solids.Count; ++i)
+            {
+                var x = solids[i];
+                for (int j = i + 1; j < solids.Count; ++j)
+                {
+                    var y = solids[j];
+                    if (y.box[0] >= x.box[3]) break;
+                    if (x.name == y.name || x.box[1] >= y.box[4] || y.box[1] >= x.box[4]
+                        || x.box[2] >= y.box[5] || y.box[2] >= x.box[5]) continue;
+                    var left = (IBody2)x.body.Copy();
+                    var overlap = left.Operations2((int)swBodyOperationType_e.SWBODYINTERSECT, y.body.Copy(), out int code) as object[];
+                    var error = (swBodyOperationError_e)code;
+                    if (error == swBodyOperationError_e.swBodyOperationNoIntersect ||
+                        error == swBodyOperationError_e.swBodyOperationDisjointBodies) continue;
+                    if (code != 0)
+                        throw new ToolFail("CHECK_INCOMPLETE", $"Intersection {x.name}, {y.name}: {error}.");
+                    // Face contact returns no bodies and swBodyOperationNoError.
+                    if (overlap == null) continue;
+                    double volume = overlap.Cast<IBody2>().Sum(b => ((double[])b.GetMassProperties(1))[3]) * 1e9;
+                    if (volume <= 0) continue;
+                    string key = string.CompareOrdinal(x.name, y.name) < 0 ? x.name + "|" + y.name : y.name + "|" + x.name;
+                    pairs[key] = (pairs.TryGetValue(key, out var v) ? v : 0) + volume;
+                }
+            }
+            return pairs;
         }
 
         public ExecutionResponse ProbeMate(ToolRequest request) => Run(request, false, p =>
@@ -417,6 +478,9 @@ namespace SolidworksExecution.Services
             if (!suppress.HasValue && ((bool)original["suppressed"] || original[key] == null ||
                 (string)original["type"] != (key == "value_mm" ? "distance" : "angle")))
                 throw new ToolFail("BAD_PARAMETER", "Use the matching unit on an active distance or angle mate.");
+            int steps = PInt(p, "collision_steps", 0);
+            if (steps < 0 || steps > 10 || (suppress.HasValue && steps > 1))
+                throw new ToolFail("BAD_PARAMETER", "Use 1..10 collision steps, at most one for suppression.");
             var parts = ProbeParts(assembly);
             var before = Comps(assembly, true).ToDictionary(c => c.Name2, TransformJson);
             var mates = new HashSet<string>(MateFeatures(source).Select(f => f.Name));
@@ -427,23 +491,60 @@ namespace SolidworksExecution.Services
                 if (trial.Count != parts.Count || parts.Any(x => !trial.TryGetValue(x.Key, out var file) || file != x.Value))
                     throw new ToolFail("REFERENCE_CHANGED", "Copy resolved different parts or configurations.");
                 var f = FindMate(copy, name);
-                if (suppress.HasValue) SuppressOrFail(f, suppress.Value);
-                else SetMateValue(f, PNum(p, key, 0) * (key == "value_mm" ? 1 / (double)MM : Math.PI / 180));
-                bool rebuilt = copy.ForceRebuild3(true);
-                var result = MateInfo(FindMate(copy, name));
-                result.Remove("dimension");
-                bool match = suppress.HasValue ? (bool)result["suppressed"] == suppress.Value :
-                    !(bool)result["suppressed"] && result[key] != null && Math.Abs((double)result[key] - (double)p[key]) <= 0.0001;
                 var errors = new JArray();
                 var alerts = new JArray();
-                foreach (var mate in MateFeatures(copy))
+                var checks = new JArray();
+                var baseline = steps > 0 ? ProbeContacts(a) : null;
+                double start = (double?)original[key] ?? 0;
+                double target = PNum(p, key, 0);
+                int count = Math.Max(1, steps);
+                for (int i = 1; i <= count; ++i)
                 {
-                    if (!mates.Remove(mate.Name)) alerts.Add("Unexpected mate " + mate.Name);
-                    if (mate.IsSuppressed()) continue;
-                    int code = mate.GetErrorCode2(out bool warn);
-                    if (code != 0) (warn ? alerts : errors).Add(mate.Name + ": " + (swFeatureError_e)code);
+                    double value = i == count ? target : start + (target - start) * i / count;
+                    if (suppress.HasValue) SuppressOrFail(f, suppress.Value);
+                    else SetMateValue(f, value * (key == "value_mm" ? 1 / (double)MM : Math.PI / 180));
+                    if (!copy.ForceRebuild3(true)) errors.Add("Rebuild failed at step " + i);
+                    f = FindMate(copy, name);
+                    var missing = new HashSet<string>(mates);
+                    foreach (var mate in MateFeatures(copy))
+                    {
+                        if (!missing.Remove(mate.Name)) alerts.Add("Unexpected mate " + mate.Name);
+                        if (mate.IsSuppressed()) continue;
+                        int code = mate.GetErrorCode2(out bool warn);
+                        if (code != 0) (warn ? alerts : errors).Add(mate.Name + ": " + (swFeatureError_e)code
+                            + (count > 1 ? " at step " + i : ""));
+                    }
+                    foreach (var lost in missing) errors.Add("Missing mate " + lost);
+                    if (steps == 0) break;
+                    var info = MateInfo(f);
+                    if (!suppress.HasValue && (info[key] == null || Math.Abs((double)info[key] - value) > 0.0001))
+                        errors.Add("Requested change did not hold at step " + i);
+                    if (Comps(a, false).Count != trial.Count)
+                        throw new ToolFail("CHECK_INCOMPLETE", "Component count changed during trial.");
+                    var hits = ProbeContacts(a);
+                    var changed = hits.Where(x => !baseline.TryGetValue(x.Key, out var old) || x.Value > old + 1e-6).ToList();
+                    var check = new JObject { ["step"] = i, ["pairs"] = hits.Count, ["new_or_worse"] = changed.Count };
+                    if (!suppress.HasValue) check[key] = value;
+                    if (changed.Count > 0)
+                    {
+                        errors.Add("New or increased interference at step " + i);
+                        check["collisions"] = new JArray(changed.Take(10).Select(x => new JObject {
+                            ["components"] = new JArray(x.Key.Split('|')), ["volume_mm3"] = Math.Round(x.Value, 9),
+                            ["before_mm3"] = baseline.TryGetValue(x.Key, out var old) ? Math.Round(old, 9) : 0 }));
+                    }
+                    checks.Add(check);
                 }
-                foreach (var missing in mates) errors.Add("Missing mate " + missing);
+                var result = MateInfo(f);
+                result.Remove("dimension");
+                if (steps > 0)
+                {
+                    result["baseline_pairs"] = baseline.Count;
+                    result["collision_checks"] = checks;
+                    if (baseline.Count > 0 && checks.Any(x => (int)x["pairs"] > (int)x["new_or_worse"]))
+                        alerts.Add("Pre-existing interference remains");
+                }
+                bool match = suppress.HasValue ? (bool)result["suppressed"] == suppress.Value :
+                    !(bool)result["suppressed"] && result[key] != null && Math.Abs((double)result[key] - target) <= 0.0001;
                 var moved = new JArray();
                 foreach (var c in Comps(a, true))
                 {
@@ -455,7 +556,6 @@ namespace SolidworksExecution.Services
                     if (status == "under_defined" || status == "unknown") alerts.Add(c.Name2 + ": " + status);
                 }
                 if (!match) errors.Add("Requested change did not hold");
-                if (!rebuilt) errors.Add("Rebuild failed");
                 if (warnings != 0) alerts.Add("Open warnings: " + warnings);
                 result["probe"] = true;
                 result["moved"] = moved;

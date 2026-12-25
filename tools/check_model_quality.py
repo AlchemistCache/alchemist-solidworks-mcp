@@ -73,6 +73,10 @@ try:
     rpc(None, "notifications/initialized")
     assert call("ensure_ready")["ready"]
     assert call("list_open_documents")["count"] == 0
+    if "--motion" in sys.argv:
+        from live_motion import check_motion
+        check_motion(call)
+        sys.exit(0)
     if "--mates" in sys.argv:
         from live_mates import check_mates
         check_mates(call)

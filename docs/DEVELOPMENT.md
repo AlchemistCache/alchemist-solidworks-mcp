@@ -194,9 +194,28 @@ Use `edit_mate(mate="Gap", value_mm=75, probe=True)` for one candidate, or suppl
 `value_deg` or `suppressed` with the mate name and probe flag. Omit the probe flag for a real edit.
 The hidden SLDASM copy reuses the saved standalone parts. It checks instance names, paths and referenced
 configurations before changing the mate and rebuilding the top level. No component parameters are edited.
-Save the assembly first and resolve its parts. Nested assemblies, virtual components, suppressed parts
-and parts with external references are unsupported.
+Save the assembly first and resolve its parts. Fully loaded rigid subassemblies are supported.
+Only top-level mates are edited and audited. The referenced documents are reused, so resolve lightweight
+components and save all changes first. Flexible, virtual and suppressed components and parts with external
+references are unsupported.
 
 Inspect `moved`, `errors` and `warnings`. A free component can be intentional in a mechanism and
 results in `review`. A conflicting mate or over-defined component fails. A pass covers the tested
-mate change in the active configuration only. Use a separate interference check for collisions.
+mate change in the active configuration only. Collision checks are opt-in.
+
+### Sampled collision checks
+
+Use `edit_mate(mate="Gap", value_mm=130, probe=True, collision_steps=2)` to test a midpoint and the target.
+Zero (default) skips collision testing. Choose 1 to 10 equally spaced samples for distance or angle,
+or just 1 for suppression. The starting pose is measured separately. A pass applies only to sampled poses.
+Narrow obstacles between samples can be missed. This does not check minimum clearance or continuous motion.
+
+The hidden copy can return empty results from the interference manager even when the active assembly
+reports a collision. Instead, intersect temporary copies of solid bodies in root coordinates. Include hidden
+resolved occurrences and skip pairs within the same occurrence. Face contact has no overlap volume.
+For each pair compare total volume to the start. New pairs and increases above 0.000001 mm³ fail.
+Remaining overlaps require review. Read `collision_checks` for counts and up to ten new or worsened pairs
+per sample, including occurrence paths and volumes in mm³. A step count adds rebuild and geometry work.
+
+Run `.venv\Scripts\python.exe tools\check_model_quality.py --motion` on an empty instance. The fixture
+cross-checks the result against an actual edit and interference_check on its disposable assembly.
