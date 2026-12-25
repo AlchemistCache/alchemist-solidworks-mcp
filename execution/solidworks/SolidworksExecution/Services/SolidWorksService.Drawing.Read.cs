@@ -25,6 +25,38 @@ namespace SolidworksExecution.Services
         {
             var drawingDoc = ActiveDrawingOrFail(out var modelDoc);
 
+            JObject root;
+            if (!PBool(p, "all_sheets", false)) root = ReadSheet(drawingDoc, modelDoc, p);
+            else
+            {
+                var names = drawingDoc.GetSheetNames() as string[];
+                string original = ((ISheet)drawingDoc.GetCurrentSheet()).GetName();
+                if (names == null || names.Length == 0) throw new ToolFail("NO_SHEETS", "Cannot enumerate sheets.");
+                var sheets = new JArray();
+                try
+                {
+                    foreach (var name in names)
+                    {
+                        if (((ISheet)drawingDoc.GetCurrentSheet()).GetName() != name && !drawingDoc.ActivateSheet(name))
+                            throw new ToolFail("SHEET_FAILED", $"Cannot read {name}.");
+                        var sheet = ReadSheet(drawingDoc, modelDoc, p);
+                        sheet["sheet"] = name;
+                        sheets.Add(sheet);
+                    }
+                }
+                finally
+                {
+                    if (((ISheet)drawingDoc.GetCurrentSheet()).GetName() != original && !drawingDoc.ActivateSheet(original))
+                        throw new ToolFail("RESTORE_FAILED", $"Reactivate sheet {original}.");
+                }
+                root = new JObject { ["sheets"] = sheets, ["active_sheet"] = original,
+                    ["dimension_count"] = sheets.Sum(x => (int)x["dimension_count"]) };
+            }
+            return new ToolOutput { Features = new List<string> { root.ToString(Newtonsoft.Json.Formatting.None) } };
+        });
+
+        private JObject ReadSheet(IDrawingDoc drawingDoc, IModelDoc2 modelDoc, JObject p)
+        {
             var pAd = p;
             bool includeGeometry = pAd?.Value<bool?>("include_geometry") ?? false;
             // Deterministic relations + cross-view station join keys. Relations are computed
@@ -123,9 +155,8 @@ namespace SolidworksExecution.Services
                 if (relSkippedVids.Count > 0) root["relations_skipped_views"] = relSkippedVids;
             }
 
-            // Read-only — does NOT bump state_version (mirrors AnalyzeModel).
-            return new ToolOutput { Features = new List<string> { root.ToString(Newtonsoft.Json.Formatting.None) } };
-        });
+            return root;
+        }
 
         // Per-view display dimensions, reusing the same IDisplayDimension→IDimension reader shape as the
         // feature-side ReadDisplayDimensions (FullName + SI value). View-level iteration uses

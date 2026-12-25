@@ -109,7 +109,12 @@ namespace SolidworksExecution.Services
                                 // Only a complete inward cylindrical wall, not an outside boss or a fillet.
                                 var bounds = face.GetUVBounds() as double[];
                                 if (bounds != null && bounds.Length >= 2 && Math.Abs(bounds[1] - bounds[0] - 2 * Math.PI) < 1e-6)
+                                {
                                     fj["bore"] = face.FaceInSurfaceSense();
+                                    // V is axial distance on a cylindrical surface, in metres.
+                                    if ((bool)fj["bore"] && bounds.Length >= 4)
+                                        fj["axial_span_mm"] = Math.Round(Math.Abs(bounds[3] - bounds[2]) * MM, 6);
+                                }
                             }
                         }
                         else if (surf.IsCone()) fj["kind"] = "cone";

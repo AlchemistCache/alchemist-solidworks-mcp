@@ -260,7 +260,12 @@ def register(mcp, tool):
         probe: bool = False,
     ) -> str:
         """Edit D1@Feature in mm, degrees or counts. probe=True tests a clean standalone part on a copy.
-        Use analyze_model(features) names. Check effective vs requested. Probe verdicts: pass, fail, review."""
+        Assembly trial: unique component::D1@Feature with probe=True checks overlaps too."""
+        if "::" in name and not probe:
+            raise ValueError("Component dimensions require probe=True")
+        if probe and "::" in name:
+            component, local = name.split("::", 1)
+            return call("probe_member", dict(component=component, name=local, value=value, units="mm"))
         return call("probe_dimension" if probe else "modify_dimension",
                     {"name": name, "value": value, "units": "mm"})
 

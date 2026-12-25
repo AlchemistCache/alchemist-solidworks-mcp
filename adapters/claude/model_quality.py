@@ -4,7 +4,7 @@ import math
 
 def report(features, actual_size, actual_bodies, actual_volume, *, size_mm, bodies,
            volume_mm3, tolerance_mm, volume_tolerance_mm3, dimensions_mm, check_sketches,
-           flags_checked=True, material="", actual_material=None, sheet_mm=None, holes=(), faces=()):
+           flags_checked=True, material="", actual_material=None, sheet_mm=None, holes=(), faces=(), exact_bores=False):
     checks = []
 
     def check(name, actual, expected, tolerance=None):
@@ -40,19 +40,25 @@ def report(features, actual_size, actual_bodies, actual_volume, *, size_mm, bodi
             check("base_flange_mm", None, sheet_mm, tolerance_mm)
         for f in bases:
             check("thickness@" + f["name"], f["base_flange"].get("thickness"), sheet_mm, tolerance_mm)
-    if holes:
-        bores = [[*f["origin"][:2], 2 * f["radius"]] for f in faces
+    if holes or exact_bores:
+        bores = [[*f["origin"][:2], 2 * f["radius"], f.get("axial_span_mm")] for f in faces
                  if f.get("bore") and math.hypot(*f["axis"][:2]) < 1e-6]
+        if exact_bores:
+            check("z_bore_walls", len(bores) if flags_checked else None, len(holes))
         for i, target in enumerate(holes):
             # Match each wall at most once. Ambiguous matches cannot prove a requirement.
             matches = [b for b in bores if math.dist(b[:2], target[:2]) <= tolerance_mm
                        and abs(b[2] - target[2]) <= tolerance_mm]
+            if len(target) == 4 and len(matches) > 1:
+                matches = [b for b in matches if b[3] is None or abs(b[3] - target[3]) <= tolerance_mm]
             name = f"bore_{i + 1}_xy_d_mm"
             if len(matches) == 1:
                 bores.remove(matches[0])
-                checks.append(dict(name=name, actual=matches[0], expected=target, tolerance=tolerance_mm, status="pass"))
+                checks.append(dict(name=name, actual=matches[0][:3], expected=target[:3], tolerance=tolerance_mm, status="pass"))
+                if len(target) == 4:
+                    check(f"bore_{i + 1}_span_mm", matches[0][3], target[3], tolerance_mm)
             else:
-                checks.append(dict(name=name, actual=matches or sorted(bores, key=lambda b: math.dist(b, target))[:1],
+                checks.append(dict(name=name, actual=matches or sorted(bores, key=lambda b: math.dist(b[:3], target[:3]))[:1],
                                    expected=target, tolerance=tolerance_mm,
                                    status="unchecked" if matches or not flags_checked else "fail"))
     dimensions = {d["name"]: d.get("value_mm") for f in active for d in f.get("dimensions", []) if "name" in d}

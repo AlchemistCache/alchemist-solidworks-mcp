@@ -70,13 +70,38 @@ def register(mcp, tool):
     # Tool: export_document
     # ---------------------------------------------------------------------------
     @tool
-    def export_document(file_path: str, formats: list[Literal["STEP", "IGES", "STL", "3MF", "PDF", "DWG", "DXF"]] = []) -> str:
-        """Export the ACTIVE document (it stays open). formats empty = from file_path's extension (.step/.stp, .igs,
-        .stl, .3mf, .pdf, .dwg, .dxf); one format = file_path; several = one file each, file_path with the extension
-        replaced (partial failures listed). DWG/DXF need a drawing (create_drawing; a sheet-metal flat pattern is
-        export_flat_dxf). IGES is written as .igs. For 3D printing use STL or 3MF. Batch: batch_export_files."""
-        # export does NOT change CAD state; the execution layer returns the same state_version.
-        return call("export_document", {"file_path": file_path, "formats": formats})
+    def export_document(file_path: str, formats: list[Literal["STEP", "IGES", "STL", "3MF", "PDF", "DWG", "DXF"]] = [],
+                        print_profile: dict | None = None) -> str:
+        """Export active doc by extension or formats. For STL/3MF set print_profile={} to screen mesh and scale.
+        Optional keys bed_mm [X,Y,Z], min_wall_mm, min_gap_mm, scale_tolerance_mm. See tool_help('printing')."""
+        args = {"file_path": file_path, "formats": formats}
+        if print_profile is None:
+            return call("export_document", args)
+        import json
+        from pathlib import Path
+        from print_checks import profile, read_mesh, inspect_mesh
+        try:
+            options = profile(print_profile)
+        except ValueError as exc:
+            raise fail("BAD_PARAMETER", str(exc)) from exc
+        if not set(formats or [Path(file_path).suffix[1:].upper()]) & {"STL","3MF"}:
+            raise fail("BAD_PARAMETER", "print_profile needs STL or 3MF")
+        bbox = json.loads(call("analyze_model", {"analysis_type":"bbox","name":""}))
+        result = json.loads(call("export_document", args))
+        reports = {}
+        for path in result.get("features", []):
+            if Path(path).suffix.lower() not in (".stl",".3mf"):
+                continue
+            try:
+                triangles, unit = read_mesh(path)
+                size = bbox.get("size_mm") if all(result.get(k)==bbox.get(k) for k in ("state_version","document")) else None
+                reports[path] = dict(unit=unit, **inspect_mesh(triangles, size, options))
+            except Exception as exc:
+                reports[path] = dict(verdict="incomplete", reason=str(exc))
+        result["print_checks"] = reports
+        if not reports:
+            result["print_warning"] = "No exported print mesh could be verified."
+        return dump(result)
 
     # ---------------------------------------------------------------------------
     # Tool: verify_state

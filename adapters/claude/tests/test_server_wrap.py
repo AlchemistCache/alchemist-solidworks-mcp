@@ -197,3 +197,21 @@ def test_motion_check_requires_probe_and_uses_its_own_route(fake):
     assert not fake
     _call("edit_mate", {**args, "probe": True})
     assert fake == [("probe_mate_motion", dict(**args, flip=False, delete=False))]
+
+
+def test_isolated_member_and_sheet_routes(fake):
+    _call("modify_dimension", dict(name="Block-1::D1@Sketch1", value=15, probe=True))
+    _call("edit_mate", dict(mate="Guide-1::Gap", value_mm=60, probe=True))
+    assert [t for t, _ in fake] == ["probe_member", "probe_member"]
+    assert fake[0][1] == dict(component="Block-1", name="D1@Sketch1", value=15, units="mm")
+    assert fake[1][1]["mate"] == "Gap" and fake[1][1]["component"] == "Guide-1"
+    with pytest.raises(Exception, match="endpoint only"):
+        _call("edit_mate", dict(mate="Guide-1::Gap", value_mm=60, probe=True, collision_steps=3))
+    assert _params(fake, "check_drawing", dict(all_sheets=True))["all_sheets"]
+
+
+def test_guides_loaded_on_demand():
+    import tool_docs
+    for topic, term in [("printing","print_profile"),("motion","collision_steps"),
+                        ("acceptance","exact_bores"),("design","define_sketch")]:
+        assert term in tool_docs.help_text(topic)

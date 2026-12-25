@@ -15,6 +15,37 @@ FULL: dict = {}          # tool name -> full description
 PARAMS: dict = {}        # tool name -> input schema
 
 GUIDES = {
+    "design": """Parametric part workflow
+- Map design intent to origin, datums, symmetry, driving dimensions and relations. Name critical features.
+- Keep construction geometry separate. Prefer equal, concentric and symmetric relations over redundant sizes.
+- define_sketch with intended dimensions. Check max_shift_mm, constraints and shape before committing.
+- Define every loft section and sweep path. Use strict mode for unknown states. Reserve draft for exploration.
+- Capture view_image after the base and after cuts. validate_model against independent targets.
+- Save before probing modify_dimension. Probe the low and high limits separately and inspect changed bodies.
+- Verify effective values after real edits. Never accept unchecked requirements as passed.""",
+    "acceptance": """Model acceptance and inspection
+- validate_model checks XYZ, volume, bodies, named dimensions, material and sheet_mm on request.
+- holes_xy_mm entries are [x,y,diameter] or [x,y,diameter,axial span]. exact_bores counts full Z cylinder walls.
+  A counterbore can have two walls. Axial span excludes cone tips. Split walls require separate inspection.
+- images='section' cuts at first requested X or box centre. Confirm section=true and inspect the returned image.
+- Inspect the four final views, not just verdict. For drawings use check_drawing(all_sheets=True).
+  Compare dimension names by view before and after edits. Inspect whole sheets with view_image(crop=False,triad=False).
+- For assemblies see tool_help('motion'). For print files see tool_help('printing').""",
+    "motion": """Assembly probe workflow
+- Use constraint_status, list_components and list_mates before changing anything. Resolve and save first.
+- edit_mate(probe=True,collision_steps=4) samples four poses through the target. Zero skips collision testing.
+  Check new_or_worse and volume_mm3. Steps cannot guarantee clearance between samples.
+- For a unique direct component, probe=True with component::D1@Feature in modify_dimension or
+  component::mate in edit_mate checks one endpoint on copies. Only standalone parts and rigid subassemblies.
+- Inspect a problem pair with view_image(focus=[...],isolate=True). Compare clearance_check separately.
+- Review free motion deliberately. Failures need geometry or mate changes before applying a real edit.""",
+    "printing": """Printing and export
+- validate_model before export. Confirm units, intended orientation and printer limits.
+- export_document with formats=["STL","3MF"] and print_profile={} checks the exported files and XYZ scale.
+  Optional bed_mm=[X,Y,Z], min_wall_mm, min_gap_mm and scale_tolerance_mm (default 0.1).
+- Check print_checks for each path and partial export failures. STL assumes mm. Bed uses exported orientation.
+- Open edges, inconsistent winding, nonpositive volume, sampled triangle crossings and short normal rays fail.
+  Sampling cannot certify coplanar overlap, every gap or wall. Inspect the layer preview in your slicer.""",
     "start": """Getting started
 - ensure_ready first (starts / attaches the hidden SolidWorks instance; the first start takes up to a minute).
 - open_document / open_new_part / open_new_assembly; list_open_documents; close_document(close_all).
@@ -183,9 +214,6 @@ def help_text(topic: str = "") -> str:
 def register(mcp):
     @mcp.tool(structured_output=False)
     def tool_help(topic: str = "") -> str:
-        """Reference for this server: full description + parameters of any tool (topic = tool name), topic guides
-        (start, units, assemblies, sheet_metal, simulation, weldments, drawings, reading_drawings, rules) or a
-        search word. Empty topic =
-        the guide list and every tool with one line, the tools of groups that are off too (they run through
-        execute_batch). Descriptions ending with '[full: …]' were shortened."""
+        """Full tool help, search or guides: start, design, acceptance, motion, printing, assemblies, drawings, rules.
+        Empty topic lists all guides and tools including parked groups."""
         return help_text(topic)

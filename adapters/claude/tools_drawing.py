@@ -418,9 +418,8 @@ def register(mcp, tool):
     # Tool: check_drawing  (was analyze_slddrw_test until 2026-10-21, analyze_drawing until 2026-07-27)
     # ---------------------------------------------------------------------------
     @tool
-    def check_drawing(include_geometry: bool = False, include_relations: bool = False) -> str:
-        """Inspect the active SLDDRW sheet. dimension_audit counts dangling, overridden and unreadable
-        dimensions. Values are from the model, not overrides. Use analyze_drawing for DXF/DWG.
+    def check_drawing(include_geometry: bool = False, include_relations: bool = False, all_sheets: bool = False) -> str:
+        """Inspect active SLDDRW sheet or all_sheets. dimension_audit counts dangling, overridden and unreadable dimensions.
 
         Compare names before and after resizing a copy because removed dimensions may disappear entirely.
         Read-only, does NOT change state. Requires an active NATIVE drawing document. All lengths in mm,
@@ -458,7 +457,7 @@ def register(mcp, tool):
           · center_marks / centerlines — which circles carry marks (on:[ids]), which segments run
             through which (through:[ids]). A view that cannot expose its centerlines says so
             ({centerlines_reported, unreadable:true}) instead of guessing."""
-        return call("check_drawing", {"include_geometry": include_geometry,
+        return call("check_drawing", {"all_sheets": all_sheets or None, "include_geometry": include_geometry,
                                              "include_relations": include_relations})
 
     # ------------------------------------------------------------------ view placement, BOM table (mm)

@@ -77,6 +77,11 @@ def capture_views(items, display, size, focus, isolate, out_dir):
         info = call_mm_json("view_image", args)
         rows.append({"view": tag, "image": info.get("image"), "view_axes": info.get("view_axes"),
                      **({"warning": info["warning"]} if info.get("warning") else {})})
+        if it.get("section_plane"):
+            rows[-1]["section"] = bool(info.get("section"))
+            rows[-1]["section_offset_mm"] = it.get("section_offset_mm", 0)
+            if not info.get("section"):
+                rows[-1]["warning"] = "Section unavailable. Image is uncut."
         if info.get("image"):
             images.append(Image(path=info["image"]))
     return rows, images

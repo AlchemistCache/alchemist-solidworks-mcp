@@ -315,6 +315,7 @@
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
    "params": {
+    "print_profile": "object (optional STL/3MF inspection limits in mm)",
     "file_path": "string (required — full output path; a path without extension gets the format's)",
     "formats": "array of string (optional — 'STEP' | 'IGES' | 'STL' | '3MF' | 'PDF' | 'DWG' | 'DXF'; several = one file each; empty = from the file_path extension: .step/.stp, .igs/.iges, .stl, .3mf, .pdf, .dwg, .dxf)"
    }
@@ -386,6 +387,7 @@
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
    "params": {
+    "all_sheets": "boolean (optional, read each sheet and restore the original)",
     "include_geometry": "boolean (optional, default false — also return each view's projected 2D geometry as clean primitives geometry:{lines, curves, frame} via IView.GetPolylines7, for reverse-engineering a part from its drawing independent of dimension clutter; coords in model-scale meters centered on the view, z=0; line segments carry the up/down / which-face profile structure a dim value can't)",
     "include_relations": "boolean (optional, default false — Batch-4 deterministic enrichment; forces include_geometry on. ADDITIVE only (raw geometry arrays are never replaced): per-view relation GROUPS, cross-view station join keys, dimension→primitive attachment, and center-mark/centerline annotations. Every relation/group names its deterministic 'source' from the CLOSED enum {center_coincide, radius_equal, dist_eq_radius_sum, dist_eq_radius_diff, line_dist_eq_radius, shared_endpoint, endpoint_on_curve, anchor_at_center, anchor_on_primitive} plus 'residual' = the max measured deviation in meters (6dp, computed on unrounded values) — a relation that cannot name a source is never emitted. Tolerance 1e-5 m (10µm) at model scale. No confidence scores, no inference fields; cross-view output is join keys + CANDIDATE sets, never same-entity conclusions. X-crossings of projected edges are DELIBERATELY not reported (a 2D crossing carries no same-depth guarantee); centerlines are read from the view's centerline sketch — when the view reports centerlines but exposes no readable segments, a loud {centerlines_reported, unreadable:true} entry is emitted instead of a heuristic guess.)"
    }
@@ -1118,7 +1120,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "edit_mate": {
-  "description": "[mm/deg/kg] Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy. collision_steps=1..10 checks overlaps at sampled positions including target (probe only, rigid subassemblies). Normal edits also flip, rename, delete or replace entities.",
+  "description": "[mm/deg/kg] Edit a mate. probe=True tests distance, angle or suppression on a saved assembly copy. collision_steps=1..10 checks overlaps at sampled positions including target (probe only, rigid subassemblies). For a unique rigid child use component::mate with probe=True for one endpoint.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -1862,7 +1864,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "tool_help": {
-  "description": "[mm/deg/kg] Reference for this server: full description + parameters of any tool (topic = tool name), topic guides (start, units, assemblies, sheet_metal, simulation, weldments, drawings, reading_drawings, rules) or a search word. Empty topic = the guide list and every tool with one line, the tools of groups that are off too (they run through execute_batch). Descriptions ending with '[full: …]' were shortened.",
+  "description": "[mm/deg/kg] Full tool help, search or guides: start, design, acceptance, motion, printing, assemblies, drawings, rules. Empty topic lists all guides and tools including parked groups.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -2069,7 +2071,7 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "validate_model": {
-  "description": "[mm/deg/kg] Check active part: size_mm [X,Y,Z], holes_xy_mm [[X,Y,diameter],…] for Z bores, material, base flange sheet_mm, dimensions_mm by D1@Feature, sketch constraints and current feature errors. Reports listed checks only. Inspect images separately. Holes require complete inward cylindrical faces. No depth, extra holes or split faces checked. Coordinates are in the model frame. No forced rebuild. Material is the exact part-level name.",
+  "description": "[mm/deg/kg] Check part and sketch constraints. holes_xy_mm = [[x,y,diameter,optional axial span]] for Z bores. exact_bores checks full wall count. section cuts first requested bore or X midpoint. Only full inward cylinders are counted. Span excludes drill tips. No forced rebuild. Use exact part material, sheet_mm for base flange and D1@Feature for dimensions_mm.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
@@ -2084,7 +2086,8 @@
     "holes_xy_mm": "array (optional, default [])",
     "material": "string (optional, default \"\")",
     "sheet_mm": "number/null (optional, default null)",
-    "images": "string: 'none' | 'iso' | 'final' (optional, default \"final\")"
+    "images": "string: 'none' | 'iso' | 'final' | 'section' (optional, default \"final\")",
+    "exact_bores": "boolean (optional, default false)"
    }
   },
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"

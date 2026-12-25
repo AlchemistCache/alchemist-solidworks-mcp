@@ -73,18 +73,71 @@ try:
     rpc(None, "notifications/initialized")
     assert call("ensure_ready")["ready"]
     assert call("list_open_documents")["count"] == 0
+    if "--sheets" in sys.argv:
+        from live_sheets import check_sheets
+
+        check_sheets(call)
+        sys.exit(0)
+    if "--print" in sys.argv:
+        from live_print import check_print
+
+        check_print(call)
+        sys.exit(0)
+    if "--members" in sys.argv:
+        from live_members import check_members
+
+        check_members(call)
+        sys.exit(0)
     if "--motion" in sys.argv:
         from live_motion import check_motion
+
         check_motion(call)
         sys.exit(0)
     if "--mates" in sys.argv:
         from live_mates import check_mates
+
         check_mates(call)
         sys.exit(0)
     if "--dimensions" in sys.argv:
         from live_dimensions import check_dimensions
+
         check_dimensions(call)
         sys.exit(0)
+    part = call("open_new_part")["document"]
+    try:
+        call("create_sketch", plane="Front Plane")
+        call("add_sketch_entity", entity_type="line", x1=0, y1=0, x2=30, y2=0)
+        call("add_sketch_entity", entity_type="line", x1=30, y1=0, x2=30, y2=15)
+        args = dict(
+            feature_type="base_flange",
+            thickness=1.5,
+            bend_radius=2,
+            depth=45,
+            sketch_mode="strict",
+        )
+        call("sheet_metal_feature", error=True, **args)
+        defined = call("define_sketch")
+        assert (
+            defined["status"] == "fully_defined"
+            and defined["max_shift_mm"] == 0
+            and defined["dimensions_added"] >= 2
+        )
+        call("sheet_metal_feature", **args)
+        assert call("validate_model", sheet_mm=1.5, images="iso")["verdict"] == "pass"
+        assert call("analyze_model", analysis_type="bbox")["size_mm"] == [
+            31.5,
+            16.5,
+            45,
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            call(
+                "save_document",
+                file_path=str(Path(folder) / "angle.SLDPRT"),
+                strict=True,
+                copy_only=True,
+            )
+    finally:
+        call("close_document", titles=[part], include_modified=True)
     part = call("open_new_part")["document"]
     try:
         call("create_sketch", plane="Front Plane")

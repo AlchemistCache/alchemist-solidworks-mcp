@@ -63,12 +63,11 @@ def register(mcp, tool):
                        dimensions_mm: dict[str, float] = {}, tolerance_mm: float = 0.01,
                        volume_tolerance_mm3: float = 0.01, check_sketches: bool = True,
                        holes_xy_mm: list[list[float]] = [], material: str = "", sheet_mm: float | None = None,
-                       images: Literal["none", "iso", "final"] = "final"):
-        """Check active part: size_mm [X,Y,Z], holes_xy_mm [[X,Y,diameter],…] for Z bores, material,
-        base flange sheet_mm, dimensions_mm by D1@Feature, sketch constraints and current feature errors.
-        Reports listed checks only. Inspect images separately.
-        Holes require complete inward cylindrical faces. No depth, extra holes or split faces checked.
-        Coordinates are in the model frame. No forced rebuild. Material is the exact part-level name."""
+                       images: Literal["none", "iso", "final", "section"] = "final", exact_bores: bool = False):
+        """Check part and sketch constraints. holes_xy_mm = [[x,y,diameter,optional axial span]] for Z bores.
+        exact_bores checks full wall count. section cuts first requested bore or X midpoint.
+        Only full inward cylinders are counted. Span excludes drill tips. No forced rebuild.
+        Use exact part material, sheet_mm for base flange and D1@Feature for dimensions_mm."""
         import math
         from jobs import background
         from tools_images import capture_views
@@ -76,8 +75,8 @@ def register(mcp, tool):
 
         values = [*size_mm, *dimensions_mm.values(), tolerance_mm, volume_tolerance_mm3]
         for hole in holes_xy_mm:
-            if len(hole) != 3 or hole[2] <= 0:
-                raise fail("BAD_PARAMETER", "Each Z bore needs [x, y, positive diameter] in mm.")
+            if len(hole) not in (3, 4) or min(hole[2:]) <= 0:
+                raise fail("BAD_PARAMETER", "Each Z bore needs [x, y, positive diameter, optional positive axial span] in mm.")
             values.extend(hole)
         if sheet_mm is not None:
             if sheet_mm <= 0:
@@ -96,10 +95,10 @@ def register(mcp, tool):
                 return json.loads(call("analyze_model", {"analysis_type": kind, "name": ""}))
 
             tree = read("features")
-            size = read("bbox") if size_mm else tree
+            size = read("bbox") if size_mm or images == "section" else tree
             geometry = read("geometry")
             mass = read("mass_properties") if volume_mm3 is not None else tree
-            walls = read("faces") if holes_xy_mm else tree
+            walls = read("faces") if holes_xy_mm or exact_bores else tree
             for item in (size, geometry, mass, walls):
                 if (item.get("document"), item.get("state_version")) != (tree.get("document"), tree.get("state_version")):
                     raise fail("MODEL_CHANGED", "The active part changed during validation. Retry.")
@@ -107,13 +106,18 @@ def register(mcp, tool):
                             mass.get("volume_mm3"), size_mm=size_mm, bodies=bodies, volume_mm3=volume_mm3,
                             tolerance_mm=tolerance_mm, volume_tolerance_mm3=volume_tolerance_mm3,
                             dimensions_mm=dimensions_mm, check_sketches=check_sketches,
-                            material=material, sheet_mm=sheet_mm, holes=holes_xy_mm, faces=walls.get("faces", []),
+                            material=material, sheet_mm=sheet_mm, holes=holes_xy_mm, exact_bores=exact_bores, faces=walls.get("faces", []),
                             actual_material=tree.get("part_material"), flags_checked=tree.get("feature_flags_checked", False))
             result["document"] = tree.get("document")
             if images == "none":
                 return dump(result)
             names = ["iso"] if images == "iso" else ["front", "top", "right", "iso"]
-            rows, pictures = capture_views([{"view": v, "inspection": True} for v in names], "shaded_edges", 400, [], False, "")
+            items = [{"view": v, "inspection": True} for v in names]
+            if images == "section":
+                box = size["bbox_mm"]
+                x = holes_xy_mm[0][0] if holes_xy_mm else (box[0] + box[3]) / 2
+                items = [{"view": "iso", "inspection": True, "section_plane": "Right Plane", "section_offset_mm": x}]
+            rows, pictures = capture_views(items, "shaded_edges", 400, [], False, "")
             return [dump({**result, "views": rows})] + pictures
         return background("validate_model", run)
 

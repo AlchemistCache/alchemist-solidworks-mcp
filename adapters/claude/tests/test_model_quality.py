@@ -62,3 +62,12 @@ def test_feature_flags_and_sheet():
     assert check(features=features)["verdict"] == "fail"
     features[0]["suppressed"] = True
     assert check(features=features)["verdict"] == "pass"
+
+
+def test_optional_span_and_wall_count():
+    wall = dict(bore=True, origin=[12, 10, 5], axis=[0, 0, -1], radius=2)
+    opts = dict(holes=[[12, 10, 4, 5]], exact_bores=True)
+    assert check(faces=[wall], **opts)["verdict"] == "incomplete"
+    assert check(faces=[dict(wall, axial_span_mm=4)], **opts)["verdict"] == "fail"
+    assert check(faces=[dict(wall, axial_span_mm=5)], **opts)["verdict"] == "pass"
+    assert check(faces=[wall], exact_bores=True)["verdict"] == "fail"

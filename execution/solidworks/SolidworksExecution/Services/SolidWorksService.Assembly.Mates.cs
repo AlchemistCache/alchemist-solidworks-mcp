@@ -393,7 +393,7 @@ namespace SolidworksExecution.Services
             {
                 var d = c.GetModelDoc2() as IModelDoc2;
                 if (d == null || c.IsVirtual || CompState(c) != "resolved" || d.GetSaveFlag())
-                    throw new ToolFail("UNSUPPORTED_COMPONENT", $"Resolve and save {c.Name2} before probing.");
+                    throw new ToolFail("UNSUPPORTED_COMPONENT", $"Resolve and save {c.Name2} before probing ({CompState(c)}, modified={d?.GetSaveFlag()}).");
                 if (d is IAssemblyDoc)
                 {
                     if (c.Solving != (int)swComponentSolvingOption_e.swComponentRigidSolving
@@ -461,13 +461,145 @@ namespace SolidworksExecution.Services
             return pairs;
         }
 
-        public ExecutionResponse ProbeMate(ToolRequest request) => Run(request, false, p =>
+        private static void CheckProbeSource(IAssemblyDoc assembly, IModelDoc2 source)
         {
-            var assembly = ActiveAsmOrFail(out var source);
             if (!source.GetPathName().EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
                 || source.GetSaveFlag() || source.SketchManager.ActiveSketch != null
                 || (assembly.GetEditTarget() as IModelDoc2)?.GetPathName() != source.GetPathName())
                 throw new ToolFail("SAVE_FIRST", "Finish editing and save the assembly before probing.");
+        }
+
+        private static JObject CompareContacts(Dictionary<string,double> baseline, Dictionary<string,double> hits,
+            int i, JArray errors)
+        {
+            var changed = hits.Where(x => !baseline.TryGetValue(x.Key, out var old) || x.Value > old + 1e-6).ToList();
+            var check = new JObject { ["step"] = i, ["pairs"] = hits.Count, ["new_or_worse"] = changed.Count };
+            if (changed.Count > 0)
+            {
+                errors.Add("New or increased interference at step " + i);
+                check["collisions"] = new JArray(changed.Take(10).Select(x => new JObject {
+                    ["components"] = new JArray(x.Key.Split('|')), ["volume_mm3"] = Math.Round(x.Value, 9),
+                    ["before_mm3"] = baseline.TryGetValue(x.Key, out var old) ? Math.Round(old, 9) : 0 }));
+            }
+            return check;
+        }
+
+        // A member trial must never write to a shared component document. Redirect only
+        // the closed temporary parent, then verify the loaded target before any setter.
+        public ExecutionResponse ProbeMember(ToolRequest request) => Run(request, false, p =>
+        {
+            var assembly = ActiveAsmOrFail(out var source);
+            CheckProbeSource(assembly, source);
+            var original = ProbeParts(assembly);
+            string member = PStr(p, "component");
+            var target = Comps(assembly, true).SingleOrDefault(c => c.Name2 == member)
+                ?? throw new ToolFail("COMPONENT_NOT_FOUND", "Use an exact top-level occurrence name.");
+            string file = target.GetPathName(), config = target.ReferencedConfiguration;
+            bool isMate = p["mate"] != null;
+            if (isMate != (target.GetModelDoc2() is IAssemblyDoc))
+                throw new ToolFail("BAD_PARAMETER", "Use edit_mate for a subassembly or modify_dimension for a part.");
+            if (Comps(assembly, false).Count(c => string.Equals(c.GetPathName(), file, StringComparison.OrdinalIgnoreCase)) != 1)
+                throw new ToolFail("SHARED_COMPONENT", "The trial member must occur only once in this assembly.");
+            if (isMate && ((p["value_mm"] == null) == (p["value_deg"] == null)
+                || p["suppressed"] != null || PBool(p, "flip", false) || PBool(p, "delete", false)
+                || p["entities"] != null || p["new_name"] != null || PInt(p, "collision_steps", 0) > 1))
+                throw new ToolFail("BAD_PARAMETER", "Probe one distance or angle at the target pose.");
+            string tmp = Path.Combine(Path.GetTempPath(), "sw_member_" + Guid.NewGuid().ToString("N") + Path.GetExtension(file));
+            File.Copy(file, tmp);
+            try
+            {
+                File.SetAttributes(tmp, FileAttributes.Normal);
+                return OnProbeCopy(source, (copy, w) =>
+                {
+                    var a = (IAssemblyDoc)copy;
+                    var trial = ProbeParts(a);
+                    string mapped = trial.SingleOrDefault(x => x.Value == tmp + "|" + config).Key;
+                    if (mapped == null || trial.Count != original.Count || trial.Any(x =>
+                    {
+                        string n = x.Key.StartsWith(mapped + "/", StringComparison.Ordinal)
+                            ? member + x.Key.Substring(mapped.Length) : x.Key;
+                        return x.Key != mapped && (!original.TryGetValue(n, out var v) || v != x.Value);
+                    })) throw new ToolFail("REFERENCE_CHANGED", "Could not verify copied member and dependencies.");
+                    var child = Comps(a, true).Single(c => c.Name2 == mapped).GetModelDoc2() as IModelDoc2;
+                    if (child == null || child.GetPathName() != tmp ||
+                        (child.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name != config)
+                        throw new ToolFail("REFERENCE_CHANGED", "Child path or configuration mismatch.");
+                    var baseline = ProbeContacts(a);
+                    var errors = new JArray();
+                    var alerts = new JArray();
+                    JObject result;
+                    if (isMate)
+                    {
+                        string name = PStr(p, "mate");
+                        var mate = FindMate(child, name);
+                        string key = p["value_mm"] != null ? "value_mm" : "value_deg";
+                        var info = MateInfo(mate);
+                        if ((bool)info["suppressed"] || (string)info["type"] != (key == "value_mm" ? "distance" : "angle"))
+                            throw new ToolFail("BAD_PARAMETER", "Use the active mate's own unit.");
+                        double value = (double)p[key];
+                        SetMateValue(mate, value * (key == "value_mm" ? 1 / (double)MM : Math.PI / 180));
+                        if (!child.ForceRebuild3(true)) errors.Add("Child rebuild failed");
+                        result = MateInfo(FindMate(child, name));
+                        result.Remove("dimension");
+                        if (result[key] == null || Math.Abs((double)result[key] - value) > 0.0001)
+                            errors.Add("Mate value did not hold");
+                    }
+                    else
+                    {
+                        if ((PStr(p, "name") ?? "").Count(ch => ch == '@') != 1)
+                            throw new ToolFail("BAD_PARAMETER", "Use the local D1@Feature name.");
+                        result = (JObject)InspectPartTrial(child, p, 0).Geometry;
+                        if ((string)result["verdict"] == "fail") errors.Add("Part trial failed");
+                        if ((string)result["verdict"] == "review") alerts.Add("Review part trial");
+                        result["part_warnings"] = result["warnings"];
+                    }
+                    if (!copy.ForceRebuild3(true)) errors.Add("Parent rebuild failed");
+                    foreach (var d in isMate ? new[] { copy, child } : new[] { copy })
+                    {
+                        foreach (var mate in MateFeatures(d))
+                            if (!mate.IsSuppressed() && mate.GetErrorCode2(out bool warn) != 0)
+                                (warn ? alerts : errors).Add(mate.Name);
+                        foreach (var c in Comps((IAssemblyDoc)d, true))
+                        {
+                            string status = ConstraintState(c);
+                            if (status == "over_defined") errors.Add(c.Name2 + ": " + status);
+                            if (status == "under_defined" || status == "unknown") alerts.Add(c.Name2 + ": " + status);
+                        }
+                    }
+                    var hits = ProbeContacts(a);
+                    var check = CompareContacts(baseline, hits, 1, errors);
+                    foreach (var pair in (check["collisions"] as JArray) ?? new JArray())
+                        foreach (var item in pair["components"].Values<string>().ToList().Select((n, i) => (n, i)))
+                            if (item.n == mapped || item.n.StartsWith(mapped + "/", StringComparison.Ordinal))
+                                pair["components"][item.i] = member + item.n.Substring(mapped.Length);
+                    if (hits.Count > (int)check["new_or_worse"]) alerts.Add("Pre-existing interference remains");
+                    if (w != 0) alerts.Add("Open warnings: " + w);
+                    result["probe"] = true;
+                    result["component"] = member;
+                    result["baseline_pairs"] = baseline.Count;
+                    result["collision_checks"] = new JArray(check);
+                    result["errors"] = errors;
+                    result["warnings"] = alerts;
+                    result["verdict"] = errors.Count > 0 ? "fail" : alerts.Count > 0 ? "review" : "pass";
+                    return result;
+                }, parent =>
+                {
+                    if (!_solidWorks.ReplaceReferencedDocument(parent, file, tmp))
+                        throw new ToolFail("PROBE_FAILED", "Could not redirect the copied parent.");
+                });
+            }
+            finally
+            {
+                var opened = OpenDocs().FirstOrDefault(x => x.GetPathName() == tmp);
+                if (opened != null) _solidWorks.CloseDoc(opened.GetTitle());
+                File.Delete(tmp);
+            }
+        });
+
+        public ExecutionResponse ProbeMate(ToolRequest request) => Run(request, false, p =>
+        {
+            var assembly = ActiveAsmOrFail(out var source);
+            CheckProbeSource(assembly, source);
             string name = PStr(p, "mate") ?? throw new ToolFail("MISSING_PARAMETER", "mate is required.");
             string key = p["value_mm"] != null ? "value_mm" : "value_deg";
             bool? suppress = PBoolN(p, "suppressed");
@@ -522,16 +654,8 @@ namespace SolidworksExecution.Services
                     if (Comps(a, false).Count != trial.Count)
                         throw new ToolFail("CHECK_INCOMPLETE", "Component count changed during trial.");
                     var hits = ProbeContacts(a);
-                    var changed = hits.Where(x => !baseline.TryGetValue(x.Key, out var old) || x.Value > old + 1e-6).ToList();
-                    var check = new JObject { ["step"] = i, ["pairs"] = hits.Count, ["new_or_worse"] = changed.Count };
+                    var check = CompareContacts(baseline, hits, i, errors);
                     if (!suppress.HasValue) check[key] = value;
-                    if (changed.Count > 0)
-                    {
-                        errors.Add("New or increased interference at step " + i);
-                        check["collisions"] = new JArray(changed.Take(10).Select(x => new JObject {
-                            ["components"] = new JArray(x.Key.Split('|')), ["volume_mm3"] = Math.Round(x.Value, 9),
-                            ["before_mm3"] = baseline.TryGetValue(x.Key, out var old) ? Math.Round(old, 9) : 0 }));
-                    }
                     checks.Add(check);
                 }
                 var result = MateInfo(f);

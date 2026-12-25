@@ -885,42 +885,44 @@ namespace SolidworksExecution.Services
                 throw new ToolFail("SAVE_FIRST", "Finish editing and save the active native part before probing.");
             if (source.Extension.ListExternalFileReferencesCount() != 0)
                 throw new ToolFail("EXTERNAL_REFERENCES", "Probes require a standalone part without external references.");
-            return OnProbeCopy(source, (copy, w) =>
-            {
-                int bodies = SolidBodies((IPartDoc)copy).Count;
-                var args = (JObject)p.DeepClone();
-                string name = PStr(args, "name");
-                if (name != null && name.Count(c => c == '@') == 2)
-                    args["name"] = name.Substring(0, name.LastIndexOf('@'));
-                var output = ChangeDimension(copy, args);
-                var g = (JObject)output.Geometry;
-                var errors = new JArray();
-                var warnings = new JArray();
-                var sketches = new JArray();
-                foreach (var f in BuildFeatureTreeAnalysis(copy)["features"].OfType<JObject>())
-                {
-                    if ((bool?)f["suppressed"] == true) continue;
-                    if (f["feature_error"] != null) errors.Add(f["name"] + ": " + f["feature_error"]);
-                    if (f["feature_warning"] != null) warnings.Add(f["name"] + ": " + f["feature_warning"]);
-                    if (UnresolvedSketch(f)) sketches.Add(f["name"]);
-                }
-                int after = SolidBodies((IPartDoc)copy).Count;
-                bool matches = g["effective"]?.Type != JTokenType.Null &&
-                    Math.Abs((double)g["effective"] - (double)g["requested"]) <= 1e-6;
-                g["probe"] = true;
-                g["bodies_before"] = bodies;
-                g["bodies_after"] = after;
-                g["feature_errors"] = errors;
-                g["warnings"] = warnings;
-                g["unresolved_sketches"] = sketches;
-                if (w != 0) g["open_warnings"] = w;
-                g["verdict"] = !matches || errors.Count > 0 || after == 0 ? "fail"
-                    : bodies != after || warnings.Count > 0 || sketches.Count > 0 || w != 0 ? "review" : "pass";
-                return output;
-            });
+            return OnProbeCopy(source, (copy, w) => InspectPartTrial(copy, p, w));
         });
 
-        private object OnProbeCopy(IModelDoc2 source, Func<IModelDoc2, int, object> inspect)
+        private ToolOutput InspectPartTrial(IModelDoc2 copy, JObject p, int w)
+        {
+            int bodies = SolidBodies((IPartDoc)copy).Count;
+            var args = (JObject)p.DeepClone();
+            string name = PStr(args, "name");
+            if (name != null && name.Count(c => c == '@') == 2)
+                args["name"] = name.Substring(0, name.LastIndexOf('@'));
+            var output = ChangeDimension(copy, args);
+            var g = (JObject)output.Geometry;
+            var errors = new JArray();
+            var warnings = new JArray();
+            var sketches = new JArray();
+            foreach (var f in BuildFeatureTreeAnalysis(copy)["features"].OfType<JObject>())
+            {
+                if ((bool?)f["suppressed"] == true) continue;
+                if (f["feature_error"] != null) errors.Add(f["name"] + ": " + f["feature_error"]);
+                if (f["feature_warning"] != null) warnings.Add(f["name"] + ": " + f["feature_warning"]);
+                if (UnresolvedSketch(f)) sketches.Add(f["name"]);
+            }
+            int after = SolidBodies((IPartDoc)copy).Count;
+            bool matches = g["effective"]?.Type != JTokenType.Null &&
+                Math.Abs((double)g["effective"] - (double)g["requested"]) <= 1e-6;
+            g["probe"] = true;
+            g["bodies_before"] = bodies;
+            g["bodies_after"] = after;
+            g["feature_errors"] = errors;
+            g["warnings"] = warnings;
+            g["unresolved_sketches"] = sketches;
+            if (w != 0) g["open_warnings"] = w;
+            g["verdict"] = !matches || errors.Count > 0 || after == 0 ? "fail"
+                : bodies != after || warnings.Count > 0 || sketches.Count > 0 || w != 0 ? "review" : "pass";
+            return output;
+        }
+
+        private object OnProbeCopy(IModelDoc2 source, Func<IModelDoc2, int, object> inspect, Action<string> prepare = null)
         {
             string path = source.GetPathName(), title = source.GetTitle();
             string config = (source.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name;
@@ -932,6 +934,7 @@ namespace SolidworksExecution.Services
             {
                 int e = 0, w = 0;
                 System.IO.File.SetAttributes(temp, System.IO.FileAttributes.Normal);
+                prepare?.Invoke(temp);
                 // Open the trial without a window. Activating it shows the whole SW frame and
                 // disrupts the source selection. Restore the app preference even on open failure.
                 int docType = source.GetType();
@@ -940,8 +943,9 @@ namespace SolidworksExecution.Services
                 try
                 {
                     if (showDocs) _solidWorks.DocumentVisible(false, docType);
-                    copy = _solidWorks.OpenDoc6(temp, docType,
-                        (int)swOpenDocOptions_e.swOpenDocOptions_Silent, config, ref e, ref w) as IModelDoc2;
+                    int options = (int)swOpenDocOptions_e.swOpenDocOptions_Silent;
+                    if (prepare != null) options |= (int)swOpenDocOptions_e.swOpenDocOptions_OverrideDefaultLoadLightweight;
+                    copy = _solidWorks.OpenDoc6(temp, docType, options, config, ref e, ref w) as IModelDoc2;
                 }
                 finally { if (showDocs) _solidWorks.DocumentVisible(true, docType); }
                 if (copy == null || !string.Equals(copy.GetPathName(), temp, StringComparison.OrdinalIgnoreCase)

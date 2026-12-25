@@ -195,7 +195,7 @@ Use `edit_mate(mate="Gap", value_mm=75, probe=True)` for one candidate, or suppl
 The hidden SLDASM copy reuses the saved standalone parts. It checks instance names, paths and referenced
 configurations before changing the mate and rebuilding the top level. No component parameters are edited.
 Save the assembly first and resolve its parts. Fully loaded rigid subassemblies are supported.
-Only top-level mates are edited and audited. The referenced documents are reused, so resolve lightweight
+A plain mate name targets the top level. For a nested trial see below. The referenced documents are reused, so resolve lightweight
 components and save all changes first. Flexible, virtual and suppressed components and parts with external
 references are unsupported.
 
@@ -219,3 +219,30 @@ per sample, including occurrence paths and volumes in mm³. A step count adds re
 
 Run `.venv\Scripts\python.exe tools\check_model_quality.py --motion` on an empty instance. The fixture
 cross-checks the result against an actual edit and interference_check on its disposable assembly.
+
+### Member trials and engineering checks
+
+For a single saved top-level occurrence use `modify_dimension(name="Stop-1::D1@Sketch1", value=55, probe=True)`
+or `edit_mate(mate="Guide-1::Gap", value_mm=10, probe=True)`. The occurrence and local feature names must
+match the actual tree. The adapter routes these to a separate execution command. It copies the parent and
+one member, redirects the closed temporary parent and validates loaded paths and the configuration before
+applying any edit. Other references stay shared. Member probes check the endpoint only, including contacts.
+Suppression, entity replacement and changes to shared occurrences are unsupported in this mode.
+
+Run each case separately with the project Python in an empty dedicated SolidWorks instance.
+The new switches for `tools/check_model_quality.py` are `--members`, `--print` and `--sheets`.
+The sheets fixture uses pywin32 and the dedicated instance PID to create the second sheet. Production
+drawing checks use the C# service. No pywin32 dependency is added to the adapter.
+
+Use `tool_help` topics `design`, `acceptance`, `motion` and `printing` for short workflows.
+An optional fourth element of each holes_xy_mm entry checks axial wall span, excluding the drill tip.
+`exact_bores` counts full cylindrical Z bore walls, including the zero target. For a section inspect
+`views[0].section` before relying on the image. `check_drawing(all_sheets=True)` returns per-sheet views
+and audits, the total dimension count and original sheet name.
+
+Print checks are off unless `print_profile` is supplied to export_document. They run on newly exported
+STL/3MF paths only. STL lacks units and is interpreted as mm. 3MF coordinates use build transforms and
+model units. Files over 64 MiB, models over 500,000 triangles or unsupported model structures can return
+incomplete. Inspect each path separately. Topology checks cover all triangles. At most 512 sampled faces
+are used for proper edge crossings and normal rays, reduced on large meshes. A pass cannot rule out
+unsampled defects, coplanar overlaps, nested shell orientation errors or print process problems.
