@@ -142,6 +142,16 @@ def parse_result(text: str) -> dict:
     return body if isinstance(body, dict) else {"items": body}
 
 
+def ref_indices(value):
+    if isinstance(value, str):
+        match = _REF.match(value)
+        if match:
+            yield match.group(1)
+    elif isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from ref_indices(item)
+
+
 def resolve(value, results):
     if isinstance(value, str):
         m = _REF.match(value)

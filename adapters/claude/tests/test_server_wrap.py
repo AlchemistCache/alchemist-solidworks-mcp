@@ -215,3 +215,34 @@ def test_guides_loaded_on_demand():
     for topic, term in [("printing","print_profile"),("motion","collision_steps"),
                         ("acceptance","exact_bores"),("design","define_sketch")]:
         assert term in tool_docs.help_text(topic)
+
+
+@pytest.mark.parametrize("step,code", [
+    ({"tool": "extrude_feature", "args": {"depht": 4}}, "BAD_PARAMETER"),
+    ({"tool": "extrude_feature", "args": {"depth": -1}}, "BAD_PARAMETER"),
+    ({"tool": "extrude_feature", "args": {"depth": "$0.state_version", "angle": -1}}, "BAD_PARAMETER"),
+    ({"tool": "close_document", "args": {"titles": ["$1.document"]}}, "BATCH_REF"),
+    ({"tool": "open_new_part", "expect": {}}, "BATCH_STEP"),
+    ({"tool": "open_new_part", "expects": {"ok": True}}, "BATCH_STEP"),
+])
+def test_batch_preflight_before_edits(fake, step, code):
+    with pytest.raises(Exception, match=code):
+        _call("execute_batch", {"steps": [{"tool": "open_new_part"}, step]})
+    assert not fake
+
+
+@pytest.mark.parametrize("expect", [{"state_version": 8}, {"unknown": None}, {"state_version": True}])
+def test_batch_expect_stops_even_in_continue_mode(fake, expect):
+    result = _call("execute_batch", {"stop_on_error": False, "steps": [
+        {"tool": "open_new_part", "expect": expect}, {"tool": "open_new_part"}]})
+    assert [name for name, _ in fake].count("open_new_part") == 1
+    assert result["ok"] == 0 and "stopped" in result
+    assert "BATCH_EXPECT" in result["results"][0]["error"]
+    assert result["results"][0]["state_version"] == 7
+
+
+def test_batch_dynamic_argument(fake):
+    result = _call("execute_batch", {"steps": [
+        {"tool": "open_new_part", "expect": {"state_version": 7}},
+        {"tool": "extrude_feature", "args": {"depth": "$last.state_version"}}]})
+    assert result["ok"] == 2, result

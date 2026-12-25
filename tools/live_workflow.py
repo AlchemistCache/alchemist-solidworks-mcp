@@ -15,6 +15,11 @@ def check_workflow(call):
         assert expected in call("tool_help", topic=topic)
 
     with TemporaryDirectory() as folder:
+        call("execute_batch", steps=[
+            {"tool": "open_new_part"},
+            {"tool": "extrude_feature", "args": {"depht": 3}},
+        ], error="BAD_PARAMETER")
+        assert call("list_open_documents", full=True)["count"] == 0
         part = call("open_new_part")["document"]
         try:
             call("create_sketch", plane="Front Plane")
@@ -35,7 +40,19 @@ def check_workflow(call):
             report = call("validate_model", images="section", **targets)
             assert report["verdict"] == "pass" and report["views"][0]["section"]
             path = Path(folder) / "plate.SLDPRT"
-            part = call("save_document", file_path=str(path), strict=True)["document"]
+            check = {"tool": "validate_model", "args": dict(targets, images="none"),
+                     "expect": {"verdict": "pass"}}
+            save = {"tool": "save_document", "args": {"file_path": str(path), "strict": True}}
+            check["args"]["size_mm"] = [64, 24, 4]
+            blocked = call("execute_batch", steps=[check, save], report="summary")
+            assert blocked["verdicts"] == [{"step": 0, "verdict": "fail"}]
+            assert "BATCH_EXPECT" in blocked["failed"][0]["error"] and not path.exists()
+            check["args"]["size_mm"] = targets["size_mm"]
+            result = call("execute_batch", steps=[check, save], report="summary")
+            if path.exists():
+                part = path.name
+            assert result["ok"] == 2 and result["verdicts"][0]["verdict"] == "pass", result
+            part = result["saved"][0]
             saved = path.read_bytes()
             trial = call("modify_dimension", name="D1@" + boss, value=4, probe=True)
             assert trial["verdict"] == "pass" and trial["effective"] == 4
