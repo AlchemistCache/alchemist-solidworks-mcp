@@ -879,36 +879,14 @@ namespace SolidworksExecution.Services
         public ExecutionResponse ProbeDimension(ToolRequest request) => Run(request, false, p =>
         {
             var source = ActiveDocOrFail();
-            string path = source.GetPathName(), title = source.GetTitle();
+            string path = source.GetPathName();
             if (!(source is IPartDoc) || !path.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)
                 || source.GetSaveFlag() || source.SketchManager.ActiveSketch != null)
                 throw new ToolFail("SAVE_FIRST", "Finish editing and save the active native part before probing.");
             if (source.Extension.ListExternalFileReferencesCount() != 0)
                 throw new ToolFail("EXTERNAL_REFERENCES", "Probes require a standalone part without external references.");
-            string config = (source.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name;
-            if (string.IsNullOrEmpty(config)) throw new ToolFail("CONFIGURATION", "Cannot read the active configuration.");
-            bool visible = _solidWorks.Visible;
-            string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sw_probe_" + Guid.NewGuid().ToString("N") + ".SLDPRT");
-            System.IO.File.Copy(path, temp);
-            try
+            return OnProbeCopy(source, (copy, w) =>
             {
-                int e = 0, w = 0;
-                System.IO.File.SetAttributes(temp, System.IO.FileAttributes.Normal);
-                // Open the trial without a window. Activating it shows the whole SW frame and
-                // disrupts the source selection. Restore the app preference even on open failure.
-                const int partType = (int)swDocumentTypes_e.swDocPART;
-                bool showParts = _solidWorks.GetDocumentVisible(partType);
-                IModelDoc2 copy;
-                try
-                {
-                    if (showParts) _solidWorks.DocumentVisible(false, partType);
-                    copy = _solidWorks.OpenDoc6(temp, partType,
-                        (int)swOpenDocOptions_e.swOpenDocOptions_Silent, config, ref e, ref w) as IModelDoc2;
-                }
-                finally { if (showParts) _solidWorks.DocumentVisible(true, partType); }
-                if (copy == null || !string.Equals(copy.GetPathName(), temp, StringComparison.OrdinalIgnoreCase)
-                    || (copy.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name != config)
-                    throw new ToolFail("PROBE_FAILED", $"Could not open the isolated part in '{config}' (error {e}).");
                 int bodies = SolidBodies((IPartDoc)copy).Count;
                 var args = (JObject)p.DeepClone();
                 string name = PStr(args, "name");
@@ -939,6 +917,37 @@ namespace SolidworksExecution.Services
                 g["verdict"] = !matches || errors.Count > 0 || after == 0 ? "fail"
                     : bodies != after || warnings.Count > 0 || sketches.Count > 0 || w != 0 ? "review" : "pass";
                 return output;
+            });
+        });
+
+        private object OnProbeCopy(IModelDoc2 source, Func<IModelDoc2, int, object> inspect)
+        {
+            string path = source.GetPathName(), title = source.GetTitle();
+            string config = (source.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name;
+            if (string.IsNullOrEmpty(config)) throw new ToolFail("CONFIGURATION", "Cannot read the active configuration.");
+            bool visible = _solidWorks.Visible;
+            string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sw_probe_" + Guid.NewGuid().ToString("N") + System.IO.Path.GetExtension(path));
+            System.IO.File.Copy(path, temp);
+            try
+            {
+                int e = 0, w = 0;
+                System.IO.File.SetAttributes(temp, System.IO.FileAttributes.Normal);
+                // Open the trial without a window. Activating it shows the whole SW frame and
+                // disrupts the source selection. Restore the app preference even on open failure.
+                int docType = source.GetType();
+                bool showDocs = _solidWorks.GetDocumentVisible(docType);
+                IModelDoc2 copy;
+                try
+                {
+                    if (showDocs) _solidWorks.DocumentVisible(false, docType);
+                    copy = _solidWorks.OpenDoc6(temp, docType,
+                        (int)swOpenDocOptions_e.swOpenDocOptions_Silent, config, ref e, ref w) as IModelDoc2;
+                }
+                finally { if (showDocs) _solidWorks.DocumentVisible(true, docType); }
+                if (copy == null || !string.Equals(copy.GetPathName(), temp, StringComparison.OrdinalIgnoreCase)
+                    || (copy.ConfigurationManager.ActiveConfiguration as IConfiguration)?.Name != config)
+                    throw new ToolFail("PROBE_FAILED", $"Could not open the isolated copy in '{config}' (error {e}).");
+                return inspect(copy, w);
             }
             finally
             {
@@ -956,12 +965,12 @@ namespace SolidworksExecution.Services
                         if (!visible && _solidWorks.Visible) _solidWorks.Visible = false;
                         var restored = _solidWorks.IActiveDoc2 as IModelDoc2;
                         if (!string.Equals(restored?.GetPathName(), path, StringComparison.OrdinalIgnoreCase))
-                            throw new ToolFail("RESTORE_FAILED", "Re-activate the original part before continuing.");
+                            throw new ToolFail("RESTORE_FAILED", "Re-activate the original document before continuing.");
                     }
                     finally { System.IO.File.Delete(temp); }
                 }
             }
-        });
+        }
 
         public ExecutionResponse ModifyDimension(ToolRequest request) => Run(request, true, p =>
         {

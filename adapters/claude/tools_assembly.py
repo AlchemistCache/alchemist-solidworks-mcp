@@ -270,12 +270,10 @@ def register(mcp, tool):
     @tool
     def edit_mate(mate: str, value_mm: Optional[float] = None, value_deg: Optional[float] = None,
                   flip: bool = False, suppressed: Optional[bool] = None, new_name: str = "",
-                  entities: list[dict] = [], delete: bool = False) -> str:
-        """Edit an existing mate by name: value_mm (distance) / value_deg (angle), flip alignment,
-        suppress / unsuppress, rename, re-point it at other geometry (entities: new entity specs, same count/kinds),
-        or delete. Returns the mate's new state incl. any error.
-        Entity spec: {"component","face_index"} | {"component","edge_index"} (indices from analyze_assembly(faces|edges, component)) | {"plane": "Top Plane"} (assembly plane, any language) | {"component","plane"} | {"component"}."""
-        return call_mm("edit_mate", dict(mate=mate, value_mm=value_mm, value_deg=value_deg, flip=flip,
+                  entities: list[dict] = [], delete: bool = False, probe: bool = False) -> str:
+        """Edit a mate. probe=True tests one distance, angle or suppression on a saved flat assembly copy.
+        Without probe also flip, rename, delete or replace entities (component + face_index/edge_index, plane with optional component, or component)."""
+        return call_mm("probe_mate" if probe else "edit_mate", dict(mate=mate, value_mm=value_mm, value_deg=value_deg, flip=flip,
                      suppressed=suppressed, new_name=new_name, entities=entities, delete=delete))
 
     @tool

@@ -53,11 +53,11 @@ def call(name, /, error=False, **args):
         len(r["content"]) - 1,
         flush=True,
     )
-    assert bool(r.get("isError")) == error, s
+    assert bool(r.get("isError")) == bool(error), s
     if name == "validate_model" and args.get("images", "final") == "final":
         assert sum(item["type"] == "image" for item in r["content"]) == 4
     if error:
-        assert "SKETCH_NOT_DEFINED" in s
+        assert (error if isinstance(error, str) else "SKETCH_NOT_DEFINED") in s, s
         return
     return json.loads(s)
 
@@ -73,6 +73,10 @@ try:
     rpc(None, "notifications/initialized")
     assert call("ensure_ready")["ready"]
     assert call("list_open_documents")["count"] == 0
+    if "--mates" in sys.argv:
+        from live_mates import check_mates
+        check_mates(call)
+        sys.exit(0)
     if "--dimensions" in sys.argv:
         from live_dimensions import check_dimensions
         check_dimensions(call)

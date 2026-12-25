@@ -177,3 +177,14 @@ def test_view_images_takes_objects_and_rejects_unknown_keys(fake):
     assert sent[-1]["view_dir"] == [-1, 1, -1] and sent[-1]["focus"] == ["Motor-1"]
     with pytest.raises(Exception, match=r"views\[0\] has no parameter width"):
         _call("view_images", {"views": [{"view": "top", "width": 300}]})
+
+
+def test_mate_probe_never_falls_back_to_real_edit(fake):
+    _call("edit_mate", dict(mate="Gap", value_mm=75, probe=True))
+    _call("edit_mate", dict(mate="Gap", suppressed=False, probe=True))
+    _call("edit_mate", dict(mate="Gap", value_mm=50))
+    assert fake == [
+        ("probe_mate", dict(mate="Gap", value_mm=75, flip=False, delete=False)),
+        ("probe_mate", dict(mate="Gap", suppressed=False, flip=False, delete=False)),
+        ("edit_mate", dict(mate="Gap", value_mm=50, flip=False, delete=False)),
+    ]

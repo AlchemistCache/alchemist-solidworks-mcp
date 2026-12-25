@@ -263,6 +263,7 @@ namespace SolidworksExecution.Controllers
                 case "batch_export_files":     return _service.BatchExportFiles(request);
                 case "run_macro":              return _service.RunMacro(request);
                 case "list_mates":             return _service.ListMates(request);
+                case "probe_mate":            return _service.ProbeMate(request);
                 case "edit_mate":              return _service.EditMate(request);
                 case "add_mate_advanced":      return _service.AddMateAdvanced(request);
                 case "insert_and_mate":        return _service.InsertAndMate(request);

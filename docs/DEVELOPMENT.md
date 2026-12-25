@@ -186,3 +186,17 @@ The live tests create temporary parts and drawings and close only those document
   Do not force the original document's Visible flag off. That can disconnect its COM object on the next trial.
 - Rebuild the execution server when updating the adapter. Probes use a separate internal route so older servers
   reject the command instead of editing the source. No extra MCP tool is registered.
+
+## Assembly mate trials
+
+Run `.venv\Scripts\python.exe tools\check_model_quality.py --mates` in an empty test instance.
+Use `edit_mate(mate="Gap", value_mm=75, probe=True)` for one candidate, or supply only
+`value_deg` or `suppressed` with the mate name and probe flag. Omit the probe flag for a real edit.
+The hidden SLDASM copy reuses the saved standalone parts. It checks instance names, paths and referenced
+configurations before changing the mate and rebuilding the top level. No component parameters are edited.
+Save the assembly first and resolve its parts. Nested assemblies, virtual components, suppressed parts
+and parts with external references are unsupported.
+
+Inspect `moved`, `errors` and `warnings`. A free component can be intentional in a mechanism and
+results in `review`. A conflicting mate or over-defined component fails. A pass covers the tested
+mate change in the active configuration only. Use a separate interference check for collisions.

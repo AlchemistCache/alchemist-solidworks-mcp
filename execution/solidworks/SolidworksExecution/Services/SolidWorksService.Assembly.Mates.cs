@@ -383,6 +383,106 @@ namespace SolidworksExecution.Services
             d.EditRebuild3();
             return new JObject { ["feature"] = f.Name, ["type"] = f.GetTypeName2(), ["components_total"] = Comps(a, true).Count };
         });
+        // Trial edits never select entities or change part parameters. Only the assembly is copied.
+        private static Dictionary<string, string> ProbeParts(IAssemblyDoc assembly)
+        {
+            var parts = new Dictionary<string, string>();
+            foreach (var c in Comps(assembly, true))
+            {
+                var d = c.GetModelDoc2() as IModelDoc2;
+                if (!(d is IPartDoc) || c.IsVirtual || CompState(c) != "resolved" || d.GetSaveFlag()
+                    || !d.GetPathName().EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)
+                    || d.Extension.ListExternalFileReferencesCount() != 0)
+                    throw new ToolFail("UNSUPPORTED_COMPONENT", $"Resolve and save standalone parts before probing ({c.Name2}).");
+                parts.Add(c.Name2, d.GetPathName() + "|" + c.ReferencedConfiguration);
+            }
+            if (parts.Count == 0) throw new ToolFail("NO_COMPONENTS", "No resolved parts.");
+            return parts;
+        }
+
+        public ExecutionResponse ProbeMate(ToolRequest request) => Run(request, false, p =>
+        {
+            var assembly = ActiveAsmOrFail(out var source);
+            if (!source.GetPathName().EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
+                || source.GetSaveFlag() || source.SketchManager.ActiveSketch != null
+                || (assembly.GetEditTarget() as IModelDoc2)?.GetPathName() != source.GetPathName())
+                throw new ToolFail("SAVE_FIRST", "Finish editing and save the assembly before probing.");
+            string name = PStr(p, "mate") ?? throw new ToolFail("MISSING_PARAMETER", "mate is required.");
+            string key = p["value_mm"] != null ? "value_mm" : "value_deg";
+            bool? suppress = PBoolN(p, "suppressed");
+            if (new[] { "value_mm", "value_deg", "suppressed" }.Count(k => p[k] != null) != 1
+                || PBool(p, "flip", false) || PBool(p, "delete", false) || p["entities"] != null || p["new_name"] != null)
+                throw new ToolFail("BAD_PARAMETER", "Probe only one distance, angle or suppression change.");
+            var original = MateInfo(FindMate(source, name));
+            if (!suppress.HasValue && ((bool)original["suppressed"] || original[key] == null ||
+                (string)original["type"] != (key == "value_mm" ? "distance" : "angle")))
+                throw new ToolFail("BAD_PARAMETER", "Use the matching unit on an active distance or angle mate.");
+            var parts = ProbeParts(assembly);
+            var before = Comps(assembly, true).ToDictionary(c => c.Name2, TransformJson);
+            var mates = new HashSet<string>(MateFeatures(source).Select(f => f.Name));
+            return OnProbeCopy(source, (copy, warnings) =>
+            {
+                var a = (IAssemblyDoc)copy;
+                var trial = ProbeParts(a);
+                if (trial.Count != parts.Count || parts.Any(x => !trial.TryGetValue(x.Key, out var file) || file != x.Value))
+                    throw new ToolFail("REFERENCE_CHANGED", "Copy resolved different parts or configurations.");
+                var f = FindMate(copy, name);
+                if (suppress.HasValue) SuppressOrFail(f, suppress.Value);
+                else SetMateValue(f, PNum(p, key, 0) * (key == "value_mm" ? 1 / (double)MM : Math.PI / 180));
+                bool rebuilt = copy.ForceRebuild3(true);
+                var result = MateInfo(FindMate(copy, name));
+                result.Remove("dimension");
+                bool match = suppress.HasValue ? (bool)result["suppressed"] == suppress.Value :
+                    !(bool)result["suppressed"] && result[key] != null && Math.Abs((double)result[key] - (double)p[key]) <= 0.0001;
+                var errors = new JArray();
+                var alerts = new JArray();
+                foreach (var mate in MateFeatures(copy))
+                {
+                    if (!mates.Remove(mate.Name)) alerts.Add("Unexpected mate " + mate.Name);
+                    if (mate.IsSuppressed()) continue;
+                    int code = mate.GetErrorCode2(out bool warn);
+                    if (code != 0) (warn ? alerts : errors).Add(mate.Name + ": " + (swFeatureError_e)code);
+                }
+                foreach (var missing in mates) errors.Add("Missing mate " + missing);
+                var moved = new JArray();
+                foreach (var c in Comps(a, true))
+                {
+                    var transform = TransformJson(c);
+                    if (transform == null || before[c.Name2] == null) alerts.Add("Unknown position " + c.Name2);
+                    else if (!JToken.DeepEquals(transform, before[c.Name2])) moved.Add(c.Name2);
+                    string status = ConstraintState(c);
+                    if (status == "over_defined") errors.Add(c.Name2 + ": " + status);
+                    if (status == "under_defined" || status == "unknown") alerts.Add(c.Name2 + ": " + status);
+                }
+                if (!match) errors.Add("Requested change did not hold");
+                if (!rebuilt) errors.Add("Rebuild failed");
+                if (warnings != 0) alerts.Add("Open warnings: " + warnings);
+                result["probe"] = true;
+                result["moved"] = moved;
+                result["errors"] = errors;
+                result["warnings"] = alerts;
+                result["verdict"] = errors.Count > 0 ? "fail" : alerts.Count > 0 ? "review" : "pass";
+                return result;
+            });
+        });
+
+        private static void SetMateValue(IFeature f, double value)
+        {
+            var dim = (f.GetFirstDisplayDimension() as IDisplayDimension)?.GetDimension2(0) as IDimension
+                      ?? throw new ToolFail("NO_VALUE", $"'{f.Name}' has no value to set.");
+            int r = dim.SetSystemValue3(value, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
+            if (r != (int)swSetValueReturnStatus_e.swSetValue_Successful) throw new ToolFail("SET_VALUE_FAILED", $"SetSystemValue3 status {r}.");
+        }
+
+        private static string ConstraintState(IComponent2 c)
+        {
+            if (c.IsFixed()) return "fixed";
+            int cs = c.GetConstrainedStatus();
+            return cs == (int)swConstrainedStatus_e.swFullyConstrained ? "fully_defined"
+                 : cs == (int)swConstrainedStatus_e.swOverConstrained ? "over_defined"
+                 : cs == (int)swConstrainedStatus_e.swUnderConstrained ? "under_defined" : "unknown";
+        }
+
         public ExecutionResponse EditMate(ToolRequest request) => Run(request, true, p =>
         {
             ActiveAsmOrFail(out var d);
@@ -418,11 +518,8 @@ namespace SolidworksExecution.Services
             double? v = p["value_mm"] != null ? PNum(p, "value_mm", 0) / MM : p["value_deg"] != null ? PNum(p, "value_deg", 0) * Math.PI / 180 : (double?)null;
             if (v.HasValue)
             {
-                var dim = (f.GetFirstDisplayDimension() as IDisplayDimension)?.GetDimension2(0) as IDimension
-                          ?? throw new ToolFail("NO_VALUE", $"'{f.Name}' ({MateName(m.Type)}) has no value to set.");
-                int r = dim.SetSystemValue3(v.Value, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
+                SetMateValue(f, v.Value);
                 done.Add("value");
-                if (r != (int)swSetValueReturnStatus_e.swSetValue_Successful) throw new ToolFail("SET_VALUE_FAILED", $"SetSystemValue3 status {r}.");
             }
             if (PBool(p, "flip", false))
             {
@@ -481,15 +578,7 @@ namespace SolidworksExecution.Services
             foreach (var c in Comps(a, PBool(p, "top_only", true)))
             {
                 if (IsSuppressedComp(c)) continue;
-                string st;
-                if (c.IsFixed()) st = "fixed";
-                else
-                {
-                    int cs = c.GetConstrainedStatus();
-                    st = cs == (int)swConstrainedStatus_e.swFullyConstrained ? "fully_defined"
-                       : cs == (int)swConstrainedStatus_e.swOverConstrained ? "over_defined"
-                       : cs == (int)swConstrainedStatus_e.swUnderConstrained ? "under_defined" : "unknown";
-                }
+                string st = ConstraintState(c);
                 int mates = mateCount.TryGetValue(c.Name2, out var mc) ? mc : 0;
                 counts[st] = (counts.TryGetValue(st, out var n) ? n : 0) + 1;
                 res.Add(new JObject { ["component"] = c.Name2, ["status"] = st, ["mates"] = mates });
