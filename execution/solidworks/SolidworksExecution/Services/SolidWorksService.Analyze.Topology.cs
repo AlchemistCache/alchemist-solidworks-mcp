@@ -106,6 +106,10 @@ namespace SolidworksExecution.Services
                                 fj["origin"] = new JArray { R6(cp2[0]), R6(cp2[1]), R6(cp2[2]) };
                                 fj["axis"] = new JArray { R6(cp2[3]), R6(cp2[4]), R6(cp2[5]) };
                                 fj["radius"] = R6(cp2[6]);
+                                // Only a complete inward cylindrical wall, not an outside boss or a fillet.
+                                var bounds = face.GetUVBounds() as double[];
+                                if (bounds != null && bounds.Length >= 2 && Math.Abs(bounds[1] - bounds[0] - 2 * Math.PI) < 1e-6)
+                                    fj["bore"] = face.FaceInSurfaceSense();
                             }
                         }
                         else if (surf.IsCone()) fj["kind"] = "cone";

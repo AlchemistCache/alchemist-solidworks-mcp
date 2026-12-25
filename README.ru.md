@@ -6,7 +6,7 @@
 
 <p align="center">
 <img src="https://img.shields.io/badge/SOLIDWORKS-2024-c8102e" alt="SOLIDWORKS 2024">
-<img src="https://img.shields.io/badge/MCP-134%20tools-6b4fbb" alt="134 инструмента MCP">
+<img src="https://img.shields.io/badge/MCP-135%20tools-6b4fbb" alt="135 инструментов MCP">
 <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python 3.11+">
 <img src="https://img.shields.io/badge/license-AGPL--3.0-2ea44f" alt="AGPL-3.0">
 </p>
@@ -23,7 +23,7 @@ Simulation** — и при этом **видит** модель: каждый в
 печатное плечо в Simulation и CalculiX и делает чертёж. Видео целиком: <a href="assets/demo_ru.mp4">assets/demo_ru.mp4</a></sub></p>
 
 Начинался как форк [SolidPilot](https://github.com/eyfel/mcp-server-solidworks) Çağatay Bakan и вырос с 47 до
-**134 инструментов**: сборки, листовой металл, сварные конструкции, Simulation со сверкой в CalculiX, чертежи и спецификации по ГОСТ.
+**135 инструментов**: сборки, листовой металл, сварные конструкции, Simulation со сверкой в CalculiX, чертежи и спецификации по ГОСТ.
 
 ## Что можно попросить
 
@@ -72,7 +72,7 @@ nuget.org один раз, ~21 МБ) и регистрирует сервер `s
 
 ## Инструменты
 
-**134 инструмента** по группам; полный список с параметрами — [docs/TOOLS.md](docs/TOOLS.md) (на английском).
+**135 инструментов** по группам; полный список с параметрами — [docs/TOOLS.md](docs/TOOLS.md) (на английском).
 Группы с пометкой *по запросу* выключены, пока ими не пользуются, чтобы не тратить контекст: Claude находит их
 инструменты через `tool_help` и вызывает через `execute_batch`, а тот включает группу (дальше она включена 30 дней).
 
@@ -83,7 +83,7 @@ nuget.org один раз, ~21 МБ) и регистрирует сервер `s
 | **Эскизы** (10) | `create_sketch`, `add_sketch_entity`, `add_sketch_entities`, `sketch_modify`, `add_sketch_constraint`, `add_dimension`, `define_sketch`, `edit_sketch`, `modify_dimension`, `add_sketch_text` |
 | **Элементы детали** (13) | `extrude_feature`, `create_rib`, `hole_wizard`, `add_edge_feature`, `add_reference_geometry`, `create_pattern`, `edit_feature`, `list_materials`, `add_plane_angle`, `add_axis_two_points`, `sweep_pipe`, `loft`, `set_body_visibility` |
 | **Чертежи** (15) · *по запросу* | `create_drawing`, `add_drawing_view`, `add_flat_pattern_view`, `add_drawing_dimension`, `auto_dimension_drawing`, `auto_center_marks`, `add_hole_callout`, `add_section_view`, `analyze_drawing`, `check_drawing`, `move_drawing_view`, `layout_drawing_views`, `dedupe_drawing_dimensions`, `add_dimension_between`, `insert_bom_table` |
-| **Чтение модели и проверка** (4) | `analyze_model`, `compare_parts`, `compare_assemblies`, `dimension_for_face` |
+| **Чтение модели и проверка** (5) | `validate_model`, `analyze_model`, `compare_parts`, `compare_assemblies`, `dimension_for_face` |
 | **Фоновые задачи и пакеты** (2) | `job_result`, `execute_batch` |
 | **Сборки** (31) | `list_components`, `delete_components`, `list_open_documents`, `interference_check`, `clearance_check`, `measure_components`, `mass_properties`, `list_references`, `get_custom_properties`, `bom_export`, `bom_gost`, `set_component_state`, `set_appearance`, `move_component`, `replace_component`, `pack_and_go`, `set_custom_properties`, `configurations`, `form_subassembly`, `export_components`, `list_mates`, `edit_mate`, `add_mate_advanced`, `insert_and_mate`, `pattern_components`, `constraint_status`, `open_new_assembly`, `analyze_assembly`, `insert_component`, `add_mate`, `save_body_as_part` |
 | **Листовой металл** (10) · *по запросу* | `sheet_metal_cutlist`, `sheet_metal_hem`, `sheet_metal_miter_flange`, `sheet_metal_cross_break`, `sheet_metal_gusset`, `convert_to_sheet_metal`, `sheet_metal_info`, `export_flat_dxf`, `sheet_metal_dfm`, `sheet_metal_feature` |

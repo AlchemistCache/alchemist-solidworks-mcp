@@ -69,6 +69,7 @@ namespace SolidworksExecution.Services
             // not a single segment (selecting one segment makes SW treat it as an open profile, which
             // needs ExtrudeDist1 > 0 and otherwise returns null). Capture the active sketch name, exit
             // the sketch, then select the sketch FEATURE by name (the whole contour). Runs on the STA thread.
+            CheckProfile(modelDoc, p);
             string baseProfileName = (modelDoc.SketchManager.ActiveSketch as IFeature)?.Name;
             ExitSketch(modelDoc);
             // read before the profile is selected (reading the sketch's contours lost the selection: CreateFeature null)

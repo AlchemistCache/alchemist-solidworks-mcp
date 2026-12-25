@@ -30,8 +30,11 @@ def register(mcp, tool):
         up_to_face_index: int = -1,
         mid_plane: bool = False,
         direction: list[float] = [],
+        sketch_mode: Literal["engineering", "strict", "draft"] = "engineering",
     ) -> str:
-        """Extrude/feature the active sketch profile.
+        """Extrude/feature the active sketch profile. First use define_sketch with design dimensions.
+        engineering blocks known unresolved active profiles. strict also rejects unknown or closed profiles.
+        draft allows free sketches. Sweeps check both profile and path.
         feature_type='boss' (default): solid extrusion, requires depth.
         feature_type='cut': material removal, requires depth and existing solid body.
         feature_type='revolve': solid of revolution — angle in DEGREES (default 360 = full revolve); the axis is the
@@ -59,7 +62,7 @@ def register(mcp, tool):
             "extrude_feature",
             {
                 "depth": depth,
-                "feature_type": feature_type,
+                "feature_type": feature_type, "sketch_mode": sketch_mode,
                 "angle": angle,
                 "axis_x1": axis_x1, "axis_y1": axis_y1,
                 "axis_x2": axis_x2, "axis_y2": axis_y2,
@@ -132,7 +135,7 @@ def register(mcp, tool):
         thread_depth: float = -1.0,
         reverse: bool = False,
     ) -> str:
-        """Place a STANDARD SOLIDWORKS Hole Wizard hole (real counterbore / countersink / clearance / tapped
+        """Place a Hole Wizard hole (coordinates and depths in mm) (real counterbore / countersink / clearance / tapped
         hole with a thread callout) via IFeatureManager.HoleWizard5, at one or more points on a planar face.
         Target face: face_index (from analyze_model('faces')) OR a point face_x/face_y/face_z ON the face.
         points: [[x,y,z], …] hole centres (mm) lying ON that face, e.g. [[10,50,0]].
@@ -369,9 +372,11 @@ def register(mcp, tool):
                      bend_radius_mm=bend_radius_mm, merge=merge))
 
     @tool
-    def loft(profile_sketches: list[str], closed: bool = False, merge: bool = True) -> str:
-        """Lofted boss through ≥2 closed profile sketches (names, in order, on different planes)."""
-        return call_mm("loft", dict(profile_sketches=profile_sketches, closed=closed, merge=merge))
+    def loft(profile_sketches: list[str], closed: bool = False, merge: bool = True,
+             sketch_mode: Literal["engineering", "strict", "draft"] = "engineering") -> str:
+        """Loft through ≥2 named profiles on different planes. Define each first. draft permits free profiles."""
+        return call_mm("loft", dict(profile_sketches=profile_sketches, closed=closed, merge=merge,
+                                    sketch_mode=sketch_mode))
 
     @tool
     def set_body_visibility(bodies: list[str] = [], hidden: bool = True) -> str:

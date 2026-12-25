@@ -135,7 +135,7 @@ on a build known to work. State versions are compared as increments, numbers to 
 | `SERVER_SPAWN_TIMEOUT` | adapter | 20 | starting the execution server's exe, s |
 | `SWMCP_SYNC_WAIT` | adapter | 45 | how long to wait before answering `{"running": true, "job_id": …}`, s |
 | `SWMCP_DOCS` | adapter | compact | `full` — full tool descriptions |
-| `SWMCP_DOC_LIMIT` | adapter | 500 | length of a compact description, characters |
+| `SWMCP_DOC_LIMIT` | adapter | 320 | length of a compact description, characters |
 | `SWMCP_DEV_TOOLS` | adapter | — | `1` — developer options (`sim_report engine=solidworks`, automates Word) |
 | `SWMCP_CCX` | adapter | — | path to `ccx.exe` (CalculiX) for `sim_crosscheck` |
 | `SWMCP_TOOLS` | adapter | auto | tool groups: `auto` (the defaults + those used lately), `all`, or a list: `assemblies,sheet_metal,simulation,drawings,weldments` (`base` always) |

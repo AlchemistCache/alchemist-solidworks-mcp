@@ -157,6 +157,7 @@ def test_execute_batch_from_file_answers_a_summary(fake, tmp_path):
 def test_save_document_options_reach_the_server(fake):
     p = _params(fake, "save_document", {"save_all": True})
     assert p == {"save_all": True}
+    assert _params(fake, "save_document", {"strict": True}) == {"strict": True}
     p = _params(fake, "save_document", {"file_path": r"D:\Work\copy.SLDPRT", "copy_only": True})
     assert p["copy_only"] is True and "repoint_assemblies" not in p
 

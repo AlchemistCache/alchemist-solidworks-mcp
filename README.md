@@ -6,7 +6,7 @@
 
 <p align="center">
 <img src="https://img.shields.io/badge/SOLIDWORKS-2024-c8102e" alt="SOLIDWORKS 2024">
-<img src="https://img.shields.io/badge/MCP-134%20tools-6b4fbb" alt="134 MCP tools">
+<img src="https://img.shields.io/badge/MCP-135%20tools-6b4fbb" alt="135 MCP tools">
 <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python 3.11+">
 <img src="https://img.shields.io/badge/license-AGPL--3.0-2ea44f" alt="AGPL-3.0">
 </p>
@@ -24,7 +24,7 @@ picture.
 and CalculiX and draws it. Full video: <a href="assets/demo_en.mp4">assets/demo_en.mp4</a></sub></p>
 
 It started as a fork of [SolidPilot](https://github.com/eyfel/mcp-server-solidworks) by Çağatay Bakan and grew from 47
-to **134 tools**:
+to **135 tools**:
 assemblies, sheet metal, weldments, Simulation with a CalculiX cross-check, GOST drawings and bills of materials.
 
 ## What you can ask
@@ -74,7 +74,7 @@ Switches: `-Test` runs a smoke test on a live SOLIDWORKS, `-SharedInstance`, `-N
 
 ## Tools
 
-**134 tools** in groups; the full list with parameters is in [docs/TOOLS.md](docs/TOOLS.md). Groups marked *on request*
+**135 tools** in groups; the full list with parameters is in [docs/TOOLS.md](docs/TOOLS.md). Groups marked *on request*
 are off until you use them, to save context — Claude finds their tools with `tool_help` and runs them through
 `execute_batch`, which switches the group on (it then starts on for the next 30 days).
 
@@ -85,7 +85,7 @@ are off until you use them, to save context — Claude finds their tools with `t
 | **Sketches** (10) | `create_sketch`, `add_sketch_entity`, `add_sketch_entities`, `sketch_modify`, `add_sketch_constraint`, `add_dimension`, `define_sketch`, `edit_sketch`, `modify_dimension`, `add_sketch_text` |
 | **Part features** (13) | `extrude_feature`, `create_rib`, `hole_wizard`, `add_edge_feature`, `add_reference_geometry`, `create_pattern`, `edit_feature`, `list_materials`, `add_plane_angle`, `add_axis_two_points`, `sweep_pipe`, `loft`, `set_body_visibility` |
 | **Drawings** (15) · *on request* | `create_drawing`, `add_drawing_view`, `add_flat_pattern_view`, `add_drawing_dimension`, `auto_dimension_drawing`, `auto_center_marks`, `add_hole_callout`, `add_section_view`, `analyze_drawing`, `check_drawing`, `move_drawing_view`, `layout_drawing_views`, `dedupe_drawing_dimensions`, `add_dimension_between`, `insert_bom_table` |
-| **Reading and checking the model** (4) | `analyze_model`, `compare_parts`, `compare_assemblies`, `dimension_for_face` |
+| **Reading and checking the model** (5) | `validate_model`, `analyze_model`, `compare_parts`, `compare_assemblies`, `dimension_for_face` |
 | **Background jobs and batches** (2) | `job_result`, `execute_batch` |
 | **Assemblies** (31) | `list_components`, `delete_components`, `list_open_documents`, `interference_check`, `clearance_check`, `measure_components`, `mass_properties`, `list_references`, `get_custom_properties`, `bom_export`, `bom_gost`, `set_component_state`, `set_appearance`, `move_component`, `replace_component`, `pack_and_go`, `set_custom_properties`, `configurations`, `form_subassembly`, `export_components`, `list_mates`, `edit_mate`, `add_mate_advanced`, `insert_and_mate`, `pattern_components`, `constraint_status`, `open_new_assembly`, `analyze_assembly`, `insert_component`, `add_mate`, `save_body_as_part` |
 | **Sheet metal** (10) · *on request* | `sheet_metal_cutlist`, `sheet_metal_hem`, `sheet_metal_miter_flange`, `sheet_metal_cross_break`, `sheet_metal_gusset`, `convert_to_sheet_metal`, `sheet_metal_info`, `export_flat_dxf`, `sheet_metal_dfm`, `sheet_metal_feature` |

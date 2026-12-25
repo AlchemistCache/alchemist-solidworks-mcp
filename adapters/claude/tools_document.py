@@ -70,11 +70,11 @@ def register(mcp, tool):
     # Tool: export_document
     # ---------------------------------------------------------------------------
     @tool
-    def export_document(file_path: str, formats: list[Literal["STEP", "IGES", "STL", "PDF", "DWG", "DXF"]] = []) -> str:
+    def export_document(file_path: str, formats: list[Literal["STEP", "IGES", "STL", "3MF", "PDF", "DWG", "DXF"]] = []) -> str:
         """Export the ACTIVE document (it stays open). formats empty = from file_path's extension (.step/.stp, .igs,
-        .stl, .pdf, .dwg, .dxf); one format = file_path; several = one file each, file_path with the extension
+        .stl, .3mf, .pdf, .dwg, .dxf); one format = file_path; several = one file each, file_path with the extension
         replaced (partial failures listed). DWG/DXF need a drawing (create_drawing; a sheet-metal flat pattern is
-        export_flat_dxf). IGES is written as .igs. Many files from disk: batch_export_files."""
+        export_flat_dxf). IGES is written as .igs. For 3D printing use STL or 3MF. Batch: batch_export_files."""
         # export does NOT change CAD state; the execution layer returns the same state_version.
         return call("export_document", {"file_path": file_path, "formats": formats})
 
@@ -106,8 +106,8 @@ def register(mcp, tool):
     # ---------------------------------------------------------------------------
     @tool
     def save_document(file_path: str = "", save_all: bool = False, copy_only: bool = False,
-                      repoint_assemblies: bool = False) -> str:
-        """Save the active SolidWorks document to disk. file_path: full output path with the document extension
+                      repoint_assemblies: bool = False, strict: bool = False) -> str:
+        """Save the active document. strict=True checks current feature errors and nonempty sketches of a single part before saving. file_path: full output path with the document extension
         (.sldprt / .sldasm / .slddrw) — Save As; omitted = save in place (the document must have been saved before).
         save_all=True also saves every modified document it references (subassemblies, parts) — a top-level save
         alone leaves them modified. Save As of a part / subassembly that open assemblies use would make them ALL use
@@ -115,7 +115,7 @@ def register(mcp, tool):
         The answer lists still_modified documents (not saved yet). A part must be saved before a drawing view can
         reference it."""
         return call("save_document", {"file_path": file_path, "save_all": save_all or None, "copy_only": copy_only or None,
-                                      "repoint_assemblies": repoint_assemblies or None})
+                                      "repoint_assemblies": repoint_assemblies or None, "strict": strict or None})
 
     # ---------------------------------------------------------------------------
     # Tool: get_selection

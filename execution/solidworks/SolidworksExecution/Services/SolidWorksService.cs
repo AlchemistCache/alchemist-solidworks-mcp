@@ -648,6 +648,23 @@ namespace SolidworksExecution.Services
             var d = ActiveDocOrFail();
             string filePath = PStr(p, "file_path");
             bool saveAll = PBool(p, "save_all", false), copyOnly = PBool(p, "copy_only", false);
+            if (PBool(p, "strict", false))
+            {
+                if (!(d is IPartDoc) || saveAll)
+                    throw new ToolFail("BAD_PARAMETER", "strict checks a single active part only.");
+                var tree = BuildFeatureTreeAnalysis(d);
+                foreach (var item in tree["features"].OfType<JObject>())
+                {
+                    if ((bool?)item["suppressed"] == true) continue;
+                    if (item["feature_error"] != null)
+                        throw new ToolFail("FEATURE_ERROR", $"{item["name"]}: {item["feature_error"]}");
+                    string kind = (string)item["type"];
+                    if ((kind == "ProfileFeature" || kind == "3DProfileFeature" || item["sketch"] != null)
+                        && (bool?)item["empty_sketch"] != true
+                        && (string)item["sketch"]?["constraint_status"] != "fully_defined")
+                        throw new ToolFail("SKETCH_NOT_DEFINED", $"Check {item["name"]} before strict save.");
+                }
+            }
             int e = 0, w = 0;
             bool ok;
             var res = new JObject();
@@ -743,6 +760,9 @@ namespace SolidworksExecution.Services
                 if (fmt == "DWG" || fmt == "DXF")
                     DrawingOrFail(d, $"format {fmt}", "create_drawing first; a sheet-metal flat pattern is export_flat_dxf");
                 if (!System.IO.Path.HasExtension(filePath)) filePath += "." + ExportExtension(fmt);
+                // SaveAs3 chooses the translator by extension, even with an explicit format.
+                else if ((fmt == "3MF" || fmt == "STL") && !filePath.EndsWith("." + ExportExtension(fmt), StringComparison.OrdinalIgnoreCase))
+                    throw new ToolFail("BAD_PARAMETER", $"Use a .{ExportExtension(fmt)} path for {fmt} export.");
                 return new ToolOutput { Features = new List<string> { ExportActive(d, fmt, filePath) } };
             }
             var exported = new List<string>(); var failed = new List<string>();
@@ -766,10 +786,11 @@ namespace SolidworksExecution.Services
                 case ".step": case ".stp": return "STEP";
                 case ".igs": case ".iges": return "IGES";
                 case ".stl": return "STL";
+                case ".3mf": return "3MF";
                 case ".pdf": return "PDF";
                 case ".dwg": return "DWG";
                 case ".dxf": return "DXF";
-                default: throw new ToolFail("BAD_PARAMETER", $"Cannot tell the format from '{filePath}' — give formats (STEP, IGES, STL, PDF, DWG, DXF) or a file_path with one of those extensions.");
+                default: throw new ToolFail("BAD_PARAMETER", $"Cannot tell the format from '{filePath}' — give formats (STEP, IGES, STL, 3MF, PDF, DWG, DXF) or a file_path with one of those extensions.");
             }
         }
 

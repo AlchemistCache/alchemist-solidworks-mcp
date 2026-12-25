@@ -1,7 +1,7 @@
 # SolidPilot
 
 > The upstream README (eyfel/mcp-server-solidworks), kept for its design story; its licensing and contact sections are
-> about the upstream project only. Out of date for this fork: here there are 134 tools (`TOOLS.md`) and no Feature Graph IR path, every MCP tool speaks **millimetres and degrees** and answers one JSON object; errors are `CODE | message`. Current docs: [README](../README.md), [DEVELOPMENT.md](DEVELOPMENT.md).
+> about the upstream project only. Out of date for this fork: here there are 135 tools (`TOOLS.md`) and no Feature Graph IR path, every MCP tool speaks **millimetres and degrees** and answers one JSON object; errors are `CODE | message`. Current docs: [README](../README.md), [DEVELOPMENT.md](DEVELOPMENT.md).
 
 **AI-driven CAD automation for SolidWorks — an MCP (Model Context Protocol) server.**
 

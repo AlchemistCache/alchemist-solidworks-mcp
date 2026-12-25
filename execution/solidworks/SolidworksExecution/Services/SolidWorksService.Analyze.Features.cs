@@ -80,6 +80,13 @@ namespace SolidworksExecution.Services
             root["feature_count"] = meaningful;
             root["features"] = featArr;
             root["equations"] = ReadEquations(modelDoc);
+            try
+            {
+                if (modelDoc is IPartDoc part)
+                    root["part_material"] = part.GetMaterialPropertyName2("", out string db) ?? "";
+            }
+            catch { /* no reading, distinct from an unassigned material */ }
+            root["feature_flags_checked"] = true;
             return root;
         }
 
@@ -92,6 +99,12 @@ namespace SolidworksExecution.Services
             fj["name"] = feat.Name;
             string type = feat.GetTypeName2() ?? "";
             fj["type"] = type;
+            try
+            {
+                int code = feat.GetErrorCode2(out bool warning);
+                if (code != 0) fj[warning ? "feature_warning" : "feature_error"] = ((swFeatureError_e)code).ToString();
+            }
+            catch { fj["feature_error"] = "unknown"; }
             // Only emit suppressed when TRUE — 'suppressed:false' on every feature was pure noise.
             try { if (feat.IsSuppressed()) fj["suppressed"] = true; } catch { }
 
@@ -121,6 +134,8 @@ namespace SolidworksExecution.Services
                 bool hasContent = (counts != null && counts.Count > 0)
                                   || sk["circle"] != null
                                   || (sk["segments"] is JArray segs && segs.Count > 0);
+                if (!hasContent && (type == "ProfileFeature" || type == "3DProfileFeature")
+                    && SketchPoints(sketch).Count == 0) fj["empty_sketch"] = true;
                 if (hasContent)
                 {
                     fj["sketch"] = sk;
@@ -694,6 +709,7 @@ namespace SolidworksExecution.Services
             if (other > 0) counts["other"] = other;
             if (construction > 0) counts["construction"] = construction;
             sj["counts"] = counts;
+            sj["constraint_status"] = SketchStatusName(SketchStatus(sketch));
 
             if (full)
             {

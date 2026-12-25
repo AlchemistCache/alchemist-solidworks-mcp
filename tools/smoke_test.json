@@ -6,6 +6,8 @@
  ["add_sketch_entity", {"entity_type": "rectangle", "x1": 0, "y1": 0, "x2": 0.1, "y2": 0.06}],
  ["sheet_metal_feature", {"feature_type": "base_flange", "thickness": 0.002, "bend_radius": 0.002}],
  ["save_document", {"file_path": "{OUT}\\smoke_plate.SLDPRT"}],
+ ["export_document", {"file_path": "{OUT}\\smoke_plate.3mf"}],
+ ["export_document", {"file_path": "{OUT}\\smoke_print", "formats": ["STL", "3MF"]}],
  ["sheet_metal_hem", {"edge_indices": [10], "length_mm": 8}],
  ["sheet_metal_info", {}],
  ["export_flat_dxf", {"file_path": "{OUT}\\smoke_plate.dxf"}],

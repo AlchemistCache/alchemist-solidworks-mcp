@@ -108,6 +108,7 @@ namespace SolidworksExecution.Services
             var d = ActiveDocOrFail();
             var names = PStrList(p, "profile_sketches");
             if (names.Count < 2) throw new ToolFail("BAD_PARAMETER", "profile_sketches needs ≥ 2 sketch names, in order.");
+            foreach (var name in names) CheckProfile(d, p, name);
             ExitSketch(d);   // the last profile is often still open
             d.ClearSelection2(true);
             foreach (var n in names)

@@ -129,6 +129,7 @@
     "through": "boolean (boss/cut — through-all end condition; depth ignored)",
     "up_to_face_index": "integer (optional, default -1 = off; boss/cut — >= 0 selects the UP-TO-SURFACE end condition terminating exactly on that model face; index from analyze_model(faces), same enumeration as create_sketch face_index; depth ignored. The face is append-selected with Mark=1, the FeatureExtrusion3/FeatureCut4 end-condition reference mark)",
     "mid_plane": "boolean (optional, default false; boss/cut — swEndCondMidPlane: extrudes SYMMETRICALLY about the sketch plane, depth = TOTAL width; conflicts with through/up_to_face_index)",
+    "sketch_mode": "string (engineering, strict or draft; MCP default engineering, legacy HTTP default draft)",
     "direction": "array of 3 numbers (optional — boss/cut: the model-space side to build toward; sets reverse from the sketch normal)"
    }
   },
@@ -315,7 +316,7 @@
    "state_version": "integer (required, must match current execution state)",
    "params": {
     "file_path": "string (required — full output path; a path without extension gets the format's)",
-    "formats": "array of string (optional — 'STEP' | 'IGES' | 'STL' | 'PDF' | 'DWG' | 'DXF'; several = one file each; empty = from the file_path extension: .step/.stp, .igs/.iges, .stl, .pdf, .dwg, .dxf)"
+    "formats": "array of string (optional — 'STEP' | 'IGES' | 'STL' | '3MF' | 'PDF' | 'DWG' | 'DXF'; several = one file each; empty = from the file_path extension: .step/.stp, .igs/.iges, .stl, .3mf, .pdf, .dwg, .dxf)"
    }
   },
   "output": "→ see execution-response.json"
@@ -344,6 +345,7 @@
     "file_path": "string (optional — full output path incl. extension: .sldprt/.sldasm/.slddrw; in-place save if omitted)",
     "save_all": "boolean (optional, default false — also save the modified documents it references)",
     "copy_only": "boolean (optional, default false — Save As writes a copy; the open document and assemblies stay as they are)",
+    "strict": "boolean (default false, require defined sketches and no feature errors on a single part)",
     "repoint_assemblies": "boolean (optional, default false — Save As of a document open assemblies use: make them use the new file)"
    }
   },
@@ -472,6 +474,7 @@
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
    "params": {
+    "sketch_mode": "string (base flange only: engineering, strict or draft)",
     "feature_type": "string (required: 'base_flange', 'edge_flange', 'edge_flange_sketch', 'edge_flange_finish', 'flat_pattern', or 'sketched_bend')",
     "thickness": "number (base_flange — sheet thickness in meters, default 0.001)",
     "bend_radius": "number (base_flange/sketched_bend — bend radius in meters, default 0.001; sketched_bend ignores it when use_default_radius=true)",
@@ -1287,14 +1290,15 @@
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
  },
  "loft": {
-  "description": "[mm/deg/kg] Lofted boss through ≥2 closed profile sketches (names, in order, on different planes).",
+  "description": "[mm/deg/kg] Loft through ≥2 named profiles on different planes. Define each first. draft permits free profiles.",
   "input": {
    "operation_id": "string (required, unique idempotency key)",
    "state_version": "integer (required, must match current execution state)",
    "params": {
     "profile_sketches": "array (required)",
     "closed": "boolean (optional, default false)",
-    "merge": "boolean (optional, default true)"
+    "merge": "boolean (optional, default true)",
+    "sketch_mode": "string: 'engineering' | 'strict' | 'draft' (optional, default \"engineering\")"
    }
   },
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"
@@ -2057,6 +2061,27 @@
     "orientation": "string: 'auto' | 'horizontal' | 'vertical' (optional, default \"auto\")",
     "text_x_mm": "number/null (optional, default null)",
     "text_y_mm": "number/null (optional, default null)"
+   }
+  },
+  "output": "-> execution-response.json; payload in result_geometry (JSON object)"
+ },
+ "validate_model": {
+  "description": "[mm/deg/kg] Check active part: size_mm [X,Y,Z], holes_xy_mm [[X,Y,diameter],…] for Z bores, material, base flange sheet_mm, dimensions_mm by D1@Feature, sketch constraints and current feature errors. Reports listed checks only. Inspect images separately. Holes require complete inward cylindrical faces. No depth, extra holes or split faces checked. Coordinates are in the model frame. No forced rebuild. Material is the exact part-level name.",
+  "input": {
+   "operation_id": "string (required, unique idempotency key)",
+   "state_version": "integer (required, must match current execution state)",
+   "params": {
+    "size_mm": "array (optional, default [])",
+    "bodies": "integer (optional, default 1)",
+    "volume_mm3": "number/null (optional, default null)",
+    "dimensions_mm": "object (optional, default {})",
+    "tolerance_mm": "number (optional, default 0.01)",
+    "volume_tolerance_mm3": "number (optional, default 0.01)",
+    "check_sketches": "boolean (optional, default true)",
+    "holes_xy_mm": "array (optional, default [])",
+    "material": "string (optional, default \"\")",
+    "sheet_mm": "number/null (optional, default null)",
+    "images": "string: 'none' | 'iso' | 'final' (optional, default \"final\")"
    }
   },
   "output": "-> execution-response.json; payload in result_geometry (JSON object)"

@@ -63,7 +63,7 @@ def _normalize_tool_surface() -> None:
 import registry  # noqa: E402
 registry.register_all(mcp)
 
-# tool_help + compact descriptions (long ones cut at ~500 chars, full text on demand;
+# tool_help + compact descriptions (long ones cut at ~320 chars, full text on demand;
 # SWMCP_DOCS=full keeps them whole) — adapters/claude/tool_docs.py
 import tool_docs  # noqa: E402
 tool_docs.register(mcp)

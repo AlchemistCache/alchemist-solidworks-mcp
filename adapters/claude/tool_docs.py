@@ -1,7 +1,7 @@
 """Compact tool descriptions + tool_help (idea: Bennyco86's tool_help).
 
 Every tool description is sent to the model with EVERY request; with 120+ tools that was ~85k characters. In compact
-mode (default; SWMCP_DOCS=full turns it off) each description longer than SWMCP_DOC_LIMIT (500) characters
+mode (default; SWMCP_DOCS=full turns it off) each description longer than SWMCP_DOC_LIMIT (320) characters
 is cut at a sentence boundary and ends with a pointer to tool_help('<tool>'), which returns the full text, the
 parameters and the topic guides below."""
 import config

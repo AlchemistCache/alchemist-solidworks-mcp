@@ -6,7 +6,7 @@
 
 <p align="center">
 <img src="https://img.shields.io/badge/SOLIDWORKS-2024-c8102e" alt="SOLIDWORKS 2024">
-<img src="https://img.shields.io/badge/MCP-134%20tools-6b4fbb" alt="134 个 MCP 工具">
+<img src="https://img.shields.io/badge/MCP-135%20tools-6b4fbb" alt="135 个 MCP 工具">
 <img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python 3.11+">
 <img src="https://img.shields.io/badge/license-AGPL--3.0-2ea44f" alt="AGPL-3.0">
 </p>
@@ -23,7 +23,7 @@
 完整视频：<a href="assets/demo_zh.mp4">assets/demo_zh.mp4</a></sub></p>
 
 本项目起源于 Çağatay Bakan 的 [SolidPilot](https://github.com/eyfel/mcp-server-solidworks) 分支，工具数量从 47 个
-增长到 **134 个**：装配体、钣金、焊件、带 CalculiX 交叉校核的 Simulation、GOST 工程图和明细表。
+增长到 **135 个**：装配体、钣金、焊件、带 CalculiX 交叉校核的 Simulation、GOST 工程图和明细表。
 
 ## 可以让它做什么
 
@@ -71,7 +71,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 ## 工具
 
-共 **134 个工具**，分组如下；带参数的完整列表见 [docs/TOOLS.md](docs/TOOLS.md)（英文）。标记为 *按需开启* 的分组
+共 **135 个工具**，分组如下；带参数的完整列表见 [docs/TOOLS.md](docs/TOOLS.md)（英文）。标记为 *按需开启* 的分组
 在用到之前保持关闭以节省上下文——Claude 会通过 `tool_help` 找到其中的工具，并通过 `execute_batch` 调用，
 该分组随即开启（之后 30 天内默认开启）。
 
@@ -82,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 | **草图** (10) | `create_sketch`, `add_sketch_entity`, `add_sketch_entities`, `sketch_modify`, `add_sketch_constraint`, `add_dimension`, `define_sketch`, `edit_sketch`, `modify_dimension`, `add_sketch_text` |
 | **零件特征** (13) | `extrude_feature`, `create_rib`, `hole_wizard`, `add_edge_feature`, `add_reference_geometry`, `create_pattern`, `edit_feature`, `list_materials`, `add_plane_angle`, `add_axis_two_points`, `sweep_pipe`, `loft`, `set_body_visibility` |
 | **工程图** (15) · *按需开启* | `create_drawing`, `add_drawing_view`, `add_flat_pattern_view`, `add_drawing_dimension`, `auto_dimension_drawing`, `auto_center_marks`, `add_hole_callout`, `add_section_view`, `analyze_drawing`, `check_drawing`, `move_drawing_view`, `layout_drawing_views`, `dedupe_drawing_dimensions`, `add_dimension_between`, `insert_bom_table` |
-| **读取与检查模型** (4) | `analyze_model`, `compare_parts`, `compare_assemblies`, `dimension_for_face` |
+| **读取与检查模型** (5) | `validate_model`, `analyze_model`, `compare_parts`, `compare_assemblies`, `dimension_for_face` |
 | **后台任务与批处理** (2) | `job_result`, `execute_batch` |
 | **装配体** (31) | `list_components`, `delete_components`, `list_open_documents`, `interference_check`, `clearance_check`, `measure_components`, `mass_properties`, `list_references`, `get_custom_properties`, `bom_export`, `bom_gost`, `set_component_state`, `set_appearance`, `move_component`, `replace_component`, `pack_and_go`, `set_custom_properties`, `configurations`, `form_subassembly`, `export_components`, `list_mates`, `edit_mate`, `add_mate_advanced`, `insert_and_mate`, `pattern_components`, `constraint_status`, `open_new_assembly`, `analyze_assembly`, `insert_component`, `add_mate`, `save_body_as_part` |
 | **钣金** (10) · *按需开启* | `sheet_metal_cutlist`, `sheet_metal_hem`, `sheet_metal_miter_flange`, `sheet_metal_cross_break`, `sheet_metal_gusset`, `convert_to_sheet_metal`, `sheet_metal_info`, `export_flat_dxf`, `sheet_metal_dfm`, `sheet_metal_feature` |

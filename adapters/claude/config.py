@@ -47,7 +47,7 @@ SYNC_WAIT = float(os.getenv("SWMCP_SYNC_WAIT", "45"))
 LONG_HTTP_TIMEOUT = float(os.getenv("LONG_HTTP_TIMEOUT", "600"))
 # tool descriptions: compact (long ones cut at DOC_LIMIT characters, full text via tool_help) | full
 DOCS_MODE = os.getenv("SWMCP_DOCS", "compact").lower()
-DOC_LIMIT = int(os.getenv("SWMCP_DOC_LIMIT", "500"))
+DOC_LIMIT = int(os.getenv("SWMCP_DOC_LIMIT", "320"))
 # developer-only options (sim_report engine=solidworks, which automates MS Word)
 DEV_TOOLS = os.getenv("SWMCP_DEV_TOOLS") == "1"
 # CalculiX solver for sim_crosscheck (else PATH / PrePoMax / bConverged / FreeCAD folders are searched)

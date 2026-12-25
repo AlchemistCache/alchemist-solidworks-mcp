@@ -96,8 +96,16 @@ namespace SolidworksExecution.Services
             // SYSTEM options, shared with the user's SolidWorks through the registry — put back in finally
             var look = new PrefScope(_solidWorks);
             bool perspective = false;
+            ISelectionMgr suspended = null;
             try
             {
+                // A selected profile draws through the solid even with Hide All Types.
+                if (PBool(p, "inspection", false) && d.SelectionManager is ISelectionMgr selection)
+                {
+                    selection.SuspendSelectionList();
+                    suspended = selection;
+                    d.ClearSelection2(true);
+                }
                 if (render)
                 {
                     // a presentation picture shows no selection: the last sketch of a fresh part stayed blue (points
@@ -197,6 +205,7 @@ namespace SolidworksExecution.Services
                 if (isolated) try { a.ExitIsolate(); } catch { }
                 foreach (var c in hidden) try { c.Visible = (int)swComponentVisibilityState_e.swComponentVisible; } catch { }
                 hideRefs.Dispose();
+                if (suspended != null) suspended.ResumeSelectionList();
                 try
                 {
                     if (mv != null)

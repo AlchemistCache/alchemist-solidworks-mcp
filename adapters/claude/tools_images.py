@@ -58,20 +58,25 @@ def register(mcp, tool):
                                             f"a view takes: {', '.join(sorted(view_keys))}")
 
         def run():
-            images, rows = [], []
-            for i, it in enumerate(items):
-                args = {"display": display, "size": size, "focus": focus, "isolate": isolate, **it}
-                tag = "view_dir" if "view_dir" in it else it.get("view", "iso")
-                if out_dir and not it.get("file_path"):
-                    args["file_path"] = os.path.join(out_dir, f"view_{i}_{re.sub(r'[^0-9A-Za-z_-]+', '_', str(tag))}.png")
-                for k in ("view_dir", "up", "focus_box_mm"):
-                    args.setdefault(k, [])
-                info = call_mm_json("view_image", args)
-                rows.append({"view": tag, "image": info.get("image"), "view_axes": info.get("view_axes"),
-                             **({"warning": info["warning"]} if info.get("warning") else {})})
-                if info.get("image"):
-                    images.append(Image(path=info["image"]))
+            rows, images = capture_views(items, display, size, focus, isolate, out_dir)
             return [dump({"views": rows})] + images
         if out_dir:
             os.makedirs(session.full_path("out_dir", out_dir), exist_ok=True)
         return background("view_images", run)
+
+
+def capture_views(items, display, size, focus, isolate, out_dir):
+    images, rows = [], []
+    for i, it in enumerate(items):
+        args = {"display": display, "size": size, "focus": focus, "isolate": isolate, **it}
+        tag = "view_dir" if "view_dir" in it else it.get("view", "iso")
+        if out_dir and not it.get("file_path"):
+            args["file_path"] = os.path.join(out_dir, f"view_{i}_{re.sub(r'[^0-9A-Za-z_-]+', '_', str(tag))}.png")
+        for k in ("view_dir", "up", "focus_box_mm"):
+            args.setdefault(k, [])
+        info = call_mm_json("view_image", args)
+        rows.append({"view": tag, "image": info.get("image"), "view_axes": info.get("view_axes"),
+                     **({"warning": info["warning"]} if info.get("warning") else {})})
+        if info.get("image"):
+            images.append(Image(path=info["image"]))
+    return rows, images

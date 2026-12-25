@@ -255,8 +255,9 @@ def register(mcp, tool):
         edge_index: int = -1,
         depth: float = 0.0,
         mid_plane: bool = False,
+        sketch_mode: Literal["engineering", "strict", "draft"] = "engineering",
     ) -> str:
-        """Create sheet metal features on the active part. Lengths mm, angles DEGREES.
+        """Sheet metal in mm/degrees. Define the base flange profile first. sketch_mode applies to base_flange only.
 
         'base_flange' — a sheet metal base from the ACTIVE sketch profile; exits sketch mode.
             thickness · bend_radius (default = thickness) · k_factor (0.5). An OPEN profile (an L / U section
@@ -308,6 +309,6 @@ def register(mcp, tool):
             "fixed_face_index": fixed_face_index if fixed_face_index >= 0 else None,   # -1 = not given
             "edge_index": edge_index if edge_index >= 0 else None,
             "depth": depth if depth > 0 else None,
-            "mid_plane": mid_plane or None,
+            "mid_plane": mid_plane or None, "sketch_mode": sketch_mode,
         }
         return call("sheet_metal_feature", params)

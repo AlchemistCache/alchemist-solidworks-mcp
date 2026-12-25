@@ -134,7 +134,7 @@ def register(mcp, tool):
         hide_bend_lines: bool = False,
         flip_view: bool = False,
     ) -> str:
-        """Add a FLAT PATTERN view of a SHEET-METAL part to the active drawing — the unfolded blank with
+        """Add a flat pattern view at sheet coordinates in mm — the unfolded blank with
         bend lines/notes. Sheet metal is dimensioned on its FLAT PATTERN (blank size, hole positions,
         bend lines), not on the folded orthographic views, so use this rather than them; then call
         auto_dimension_drawing.
@@ -251,7 +251,7 @@ def register(mcp, tool):
     # ---------------------------------------------------------------------------
     @tool
     def add_hole_callout(px: float, py: float) -> str:
-        """Insert a hole callout (e.g. '4× Ø8 THRU') on the hole edge nearest the sheet point (px, py)
+        """Insert a hole callout (e.g. '4× Ø8 THRU') on the hole edge nearest the sheet point (px, py) in mm
         in the active drawing. Coordinate-based selection — same fragile point pick as add_drawing_dimension
         so place px/py right on the hole's projected circular edge. For centerlines
         prefer auto_center_marks (robust/automatic); use this for explicit per-hole callouts where wanted.

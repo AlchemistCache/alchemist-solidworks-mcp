@@ -14,6 +14,23 @@ namespace SolidworksExecution.Services
     public partial class SolidWorksService
     {
 
+        // Direct HTTP callers without a mode retain the original draft behaviour.
+        private void CheckProfile(IModelDoc2 doc, JObject p, string name = null)
+        {
+            string mode = PStr(p, "sketch_mode", "draft");
+            if (mode == "draft") return;
+            if (mode != "engineering" && mode != "strict")
+                throw new ToolFail("BAD_PARAMETER", "sketch_mode must be draft, engineering or strict.");
+            var active = doc.SketchManager.ActiveSketch;
+            string current = (active as IFeature)?.Name;
+            var profile = name == null || name == current ? active as ISketch
+                : FindFeatureByName(doc, name, null)?.GetSpecificFeature2() as ISketch;
+            string status = profile == null ? "unknown" : SketchStatusName(SketchStatus(profile));
+            if (status != "fully_defined" && (mode == "strict" || status != "unknown"))
+                throw new ToolFail("SKETCH_NOT_DEFINED",
+                    $"{name ?? current ?? "Profile"}: {status}. Apply design dimensions and relations with define_sketch, then retry. Use draft only for intentional free geometry.");
+        }
+
         public ExecutionResponse ExtrudeFeature(ToolRequest request) => Run(request, true, p =>
         {
             double? depth = PNumN(p, "depth");
@@ -76,6 +93,8 @@ namespace SolidworksExecution.Services
             // Capture the active sketch name before exiting — it is the PROFILE for sweep (and is
             // useful context generally). Re-selected by name after exit (names resolve post-exit).
             string activeProfileSketchName = (modelDoc.SketchManager.ActiveSketch as IFeature)?.Name;
+            CheckProfile(modelDoc, p);
+            if (featureType == "sweep") CheckProfile(modelDoc, p, PStr(p, "path_sketch"));
 
             // Exit sketch mode if a sketch is still active. EXCEPTION: revolve selects its axis
             // line by coordinate, which only works while the sketch is still active (a closed
